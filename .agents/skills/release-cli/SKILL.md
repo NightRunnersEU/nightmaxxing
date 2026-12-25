@@ -1,11 +1,11 @@
 ---
 name: release-cli
-description: Release a new version of the tokenmaxxing CLI to npm. Use when explicitly asked to release or publish @851-labs/tokenmaxxing, including checking main, bumping apps/cli/package.json, updating CHANGELOG.md, committing, tagging cli-vX.Y.Z, pushing, monitoring generated native package publishing and the GitHub release, and smoke testing the published packages.
+description: Release a new version of the nightmaxxing CLI to npm. Use when explicitly asked to release or publish @nightrunners/nightmaxxing, including checking main, bumping apps/cli/package.json, updating CHANGELOG.md, committing, tagging cli-vX.Y.Z, pushing, monitoring generated native package publishing and the GitHub release, and smoke testing the published packages.
 ---
 
 # CLI Release Process
 
-Follow these steps to release a new version of the `@851-labs/tokenmaxxing` CLI. Only perform mutating release actions when the user explicitly asks to release or publish a new CLI version.
+Follow these steps to release a new version of the `@nightrunners/nightmaxxing` CLI. Only perform mutating release actions when the user explicitly asks to release or publish a new CLI version.
 
 npm versions are immutable and a pushed `cli-v*` tag may already have published packages, so a version is spent once its tag reaches `origin`. Never move or re-point a pushed tag to different code; see [Publish Workflow Fails After Tag Push](#publish-workflow-fails-after-tag-push).
 
@@ -15,7 +15,7 @@ Release from a fresh worktree off `origin/main`, never from the user's main chec
 
 ```sh
 git fetch origin main --tags
-release_dir="$(mktemp -d)/tokenmaxxing-release"
+release_dir="$(mktemp -d)/nightmaxxing-release"
 git worktree add --detach "$release_dir" origin/main
 cd "$release_dir"
 bun install --frozen-lockfile
@@ -25,7 +25,7 @@ git status --short
 `git status --short` must print nothing. After choosing the version in Step 1, confirm it is unused on npm and in git. Each command below must print nothing:
 
 ```sh
-npm view @851-labs/tokenmaxxing@X.Y.Z version 2>/dev/null
+npm view @nightrunners/nightmaxxing@X.Y.Z version 2>/dev/null
 git ls-remote --tags origin cli-vX.Y.Z
 ```
 
@@ -49,7 +49,7 @@ Use the printed version as `X.Y.Z` below.
 
 A prerelease such as `0.7.0-alpha.1` becomes `0.7.0` through a normal release: set the version to `0.7.0` and follow every step. It gets its own `cli-v0.7.0` tag and publishes with the stable dist-tag `latest`. In Step 2, fold the `Unreleased` entries and every `## 0.7.0-alpha.N` section into a single `## 0.7.0 - YYYY-MM-DD` section, merging entries under one `Added`/`Changed`/`Fixed` set.
 
-`npm dist-tag add @851-labs/tokenmaxxing@<version> latest` is an emergency lever only, for example repointing `latest` at a known-good version after a bad stable release. It is not the promotion path, it moves only the main package (native versions are pinned exactly through `optionalDependencies`), and it needs npm owner credentials, so leave it to the user.
+`npm dist-tag add @nightrunners/nightmaxxing@<version> latest` is an emergency lever only, for example repointing `latest` at a known-good version after a bad stable release. It is not the promotion path, it moves only the main package (native versions are pinned exactly through `optionalDependencies`), and it needs npm owner credentials, so leave it to the user.
 
 ## Step 2: Update Changelog
 
@@ -70,8 +70,8 @@ Run the existing checks directly.
 ```sh
 bun run check
 bun run vp test --project cli
-bun --filter @851-labs/tokenmaxxing build
-bun --filter @851-labs/tokenmaxxing build:native-packages --single
+bun --filter @nightrunners/nightmaxxing build
+bun --filter @nightrunners/nightmaxxing build:native-packages --single
 ```
 
 Fix failures before continuing.
@@ -106,7 +106,7 @@ git tag cli-vX.Y.Z
 git push --atomic origin HEAD:main cli-vX.Y.Z
 ```
 
-The `cli-vX.Y.Z` tag starts the `Release CLI` GitHub Actions workflow. The workflow builds generated native packages first, publishes those packages, then publishes the generated `@851-labs/tokenmaxxing` package with matching optional dependencies. Stable versions publish with `latest`; prerelease versions such as `X.Y.Z-alpha.0` publish with the matching dist-tag such as `alpha`.
+The `cli-vX.Y.Z` tag starts the `Release CLI` GitHub Actions workflow. The workflow builds generated native packages first, publishes those packages, then publishes the generated `@nightrunners/nightmaxxing` package with matching optional dependencies. Stable versions publish with `latest`; prerelease versions such as `X.Y.Z-alpha.0` publish with the matching dist-tag such as `alpha`.
 
 After publishing succeeds, the workflow's `Create GitHub release` job creates the `cli-vX.Y.Z` GitHub release (`apps/cli/script/github-release.ts`): title `vX.Y.Z`, the `## X.Y.Z` section of `CHANGELOG.md` at the tag plus the install command, marked prerelease for `-alpha`/`-beta`/`-rc`, and marked Latest only when it is the highest stable version.
 
@@ -146,13 +146,13 @@ A stable release that is the highest version should show `Latest` in `gh release
 Use `npx` for exact-version install resolution, confirm npm latest, then check the host native package. Replace the native package name with the current host target when needed.
 
 ```sh
-npx @851-labs/tokenmaxxing@X.Y.Z --help
-npx @851-labs/tokenmaxxing-darwin-arm64@X.Y.Z --version
-bun pm view @851-labs/tokenmaxxing version
-bun pm view @851-labs/tokenmaxxing-darwin-arm64 version
+npx @nightrunners/nightmaxxing@X.Y.Z --help
+npx @nightrunners/nightmaxxing-darwin-arm64@X.Y.Z --version
+bun pm view @nightrunners/nightmaxxing version
+bun pm view @nightrunners/nightmaxxing-darwin-arm64 version
 ```
 
-Confirm both `bun pm view` commands return `X.Y.Z` (for prereleases, check `npm view @851-labs/tokenmaxxing dist-tags` instead).
+Confirm both `bun pm view` commands return `X.Y.Z` (for prereleases, check `npm view @nightrunners/nightmaxxing dist-tags` instead).
 
 Then remove the release worktree from the main clone: `git worktree remove "$release_dir"`.
 
@@ -167,7 +167,7 @@ Fix failing checks before releasing. If the fix is unrelated to the release itse
 Run from a checkout of the tagged commit so the native target list matches what the workflow published:
 
 ```sh
-bun -e 'import { serviceRunnerPublishOrder } from "./apps/cli/src/service-runner-targets"; for (const p of serviceRunnerPublishOrder("@851-labs/tokenmaxxing")) console.log(p)' |
+bun -e 'import { serviceRunnerPublishOrder } from "./apps/cli/src/service-runner-targets"; for (const p of serviceRunnerPublishOrder("@nightrunners/nightmaxxing")) console.log(p)' |
   while read -r pkg; do v=$(npm view "$pkg@X.Y.Z" version 2>/dev/null); echo "$pkg ${v:-unpublished}"; done
 ```
 
@@ -200,7 +200,7 @@ Do not delete it by default. First find out what it is:
 git ls-remote --tags origin cli-vX.Y.Z
 git rev-parse "cli-vX.Y.Z^{commit}"
 git merge-base --is-ancestor cli-vX.Y.Z origin/main && echo "on main"
-npm view @851-labs/tokenmaxxing@X.Y.Z version 2>/dev/null
+npm view @nightrunners/nightmaxxing@X.Y.Z version 2>/dev/null
 gh run list --workflow "Release CLI" --branch cli-vX.Y.Z
 ```
 

@@ -2,6 +2,7 @@ import type { ProfileResponse } from "@nightmaxxing/api-contract";
 
 import { profileOgDescription, profileOgTitle } from "./og";
 import {
+  githubProfileUrl,
   NPM_INSTALL_COMMAND,
   NPM_URL,
   SITE_DESCRIPTION,
@@ -18,13 +19,33 @@ const WEBSITE_ID = `${SITE_ORIGIN}/#website`;
 
 const ORGANIZATION_SAME_AS = ["https://github.com/NightRunnersEU"];
 
+/** The home page as its canonical link spells it, trailing slash included. */
+const HOME_URL = siteUrl("/");
+/** A square raster mark: Google wants a logo of at least 112x112 it can crawl. */
+const LOGO_URL = siteUrl("/apple-touch-icon.png");
+/** What people call the site without its TLD; a candidate for Google's site name. */
+const SITE_ALTERNATE_NAME = "nightmaxxing";
+
+/**
+ * A `<script type="application/ld+json">` head entry. `<` is escaped so a
+ * value that happens to hold `</script>` cannot end the block early; the
+ * escape is plain JSON, so parsers read the same data.
+ */
+function jsonLdScript(schema: Record<string, unknown>): { children: string; type: string } {
+  return {
+    type: "application/ld+json",
+    children: JSON.stringify(schema).replaceAll("<", "\\u003c"),
+  };
+}
+
 function organizationSchema(): Record<string, unknown> {
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
     "@id": ORGANIZATION_ID,
     name: ORGANIZATION_NAME,
-    url: SITE_ORIGIN,
+    url: HOME_URL,
+    logo: LOGO_URL,
     sameAs: ORGANIZATION_SAME_AS,
   };
 }
@@ -35,8 +56,10 @@ function webSiteSchema(): Record<string, unknown> {
     "@type": "WebSite",
     "@id": WEBSITE_ID,
     name: SITE_NAME,
-    url: SITE_ORIGIN,
+    alternateName: SITE_ALTERNATE_NAME,
+    url: HOME_URL,
     description: SITE_DESCRIPTION,
+    inLanguage: "en",
     publisher: { "@id": ORGANIZATION_ID },
   };
 }
@@ -50,7 +73,7 @@ function softwareApplicationSchema(): Record<string, unknown> {
       "CLI that syncs local LLM agent usage and publishes it to the maxxing.nrght.eu leaderboard.",
     applicationCategory: "DeveloperApplication",
     operatingSystem: "macOS, Linux, Windows",
-    url: SITE_ORIGIN,
+    url: HOME_URL,
     downloadUrl: NPM_URL,
     installUrl: NPM_URL,
     softwareHelp: { "@type": "CreativeWork", text: NPM_INSTALL_COMMAND },
@@ -83,17 +106,33 @@ function faqPageSchema(items: readonly FaqItem[]): Record<string, unknown> {
   };
 }
 
+/**
+ * A profile's Dataset description. Google rejects a Dataset whose description
+ * is under 50 characters, and the stats sentence alone can fall short for a
+ * short login with little usage, so it follows a fixed lead-in.
+ */
+function profileDatasetDescription(profile: Profile): string {
+  return `Daily token usage and API-equivalent spend that ${profile.user.login} synced to ${SITE_NAME} from their coding agents. ${profileOgDescription(profile)}`;
+}
+
 function profilePageSchema(profile: Profile): Record<string, unknown> {
   const { stats, user } = profile;
   const url = siteUrl(`/${encodeURIComponent(user.login)}`);
+  const personId = `${url}#person`;
 
   const person: Record<string, unknown> = {
     "@type": "Person",
+    "@id": personId,
     name: user.login,
     identifier: user.login,
     url,
-    sameAs: [`https://github.com/${user.login}`],
   };
+
+  // The GitHub account as GitHub last reported it. `user.login` is the
+  // nightmaxxing username, which can be suffixed, Google-derived or stale.
+  if (user.githubLogin !== null) {
+    person.sameAs = [githubProfileUrl(user.githubLogin)];
+  }
 
   if (user.avatarUrl !== null) {
     person.image = user.avatarUrl;
@@ -105,6 +144,7 @@ function profilePageSchema(profile: Profile): Record<string, unknown> {
     name: profileOgTitle(profile),
     description: profileOgDescription(profile),
     url,
+    isPartOf: { "@id": WEBSITE_ID },
     mainEntity: person,
   };
 
@@ -119,8 +159,10 @@ function profilePageSchema(profile: Profile): Record<string, unknown> {
     const dataset: Record<string, unknown> = {
       "@type": "Dataset",
       name: `${user.login} token usage`,
-      description: profileOgDescription(profile),
+      description: profileDatasetDescription(profile),
       url,
+      creator: { "@id": personId },
+      isAccessibleForFree: true,
       variableMeasured,
     };
 
@@ -143,7 +185,7 @@ function breadcrumbSchema(login: string, url: string): Record<string, unknown> {
         "@type": "ListItem",
         position: 1,
         name: "Home",
-        item: SITE_ORIGIN,
+        item: HOME_URL,
       },
       {
         "@type": "ListItem",
@@ -158,6 +200,7 @@ function breadcrumbSchema(login: string, url: string): Record<string, unknown> {
 export {
   breadcrumbSchema,
   faqPageSchema,
+  jsonLdScript,
   organizationSchema,
   profilePageSchema,
   softwareApplicationSchema,

@@ -31,7 +31,7 @@ import {
   recapTitle,
   recapUrl,
   shiftMonth,
-} from "../../lib/recap";
+} from "../../lib/monthly-recap";
 import { pageHead } from "../../lib/seo";
 
 /**

@@ -1,5 +1,9 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
-import type { LeaderboardMetric, LeaderboardWindow } from "@nightmaxxing/api-contract";
+import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
+import type {
+  LeaderboardMetric,
+  LeaderboardWindow,
+  UsageRangeId,
+} from "@nightmaxxing/api-contract";
 
 import { fetchViewer, runApi } from "./api";
 
@@ -19,6 +23,8 @@ const queryKeys = {
   adminUsers: ["admin", "users"],
   /** A pending CLI login's device details, by its user code. */
   cliLoginRequest: (code: string) => ["me", "cliLogin", code] as const,
+  boardInvite: (viewer: string, code: string) => ["me", "boardInvite", viewer, code] as const,
+  boards: (viewer: string) => ["me", "boards", viewer] as const,
   devices: ["me", "devices"],
   leaderboard: ["leaderboard"],
   leaderboardList: (metric: LeaderboardMetric, window: LeaderboardWindow, source?: string) =>
@@ -30,6 +36,7 @@ const queryKeys = {
   /** Insights over a range; no range means all time. */
   profileInsights: (login: string, range?: InsightsRange) =>
     ["profile", login, "insights", range?.since ?? "all", range?.until ?? "all"] as const,
+  recapStory: ["recap", "story"] as const,
   stats: ["stats"],
   tokens: ["me", "tokens"],
 } as const;
@@ -54,6 +61,40 @@ function ensureViewer(queryClient: QueryClient) {
     : queryClient.ensureQueryData(meQueryOptions);
 }
 
+function boardInviteQueryOptions(viewer: string, code: string) {
+  return queryOptions({
+    queryKey: queryKeys.boardInvite(viewer, code),
+    queryFn: () => runApi((client) => client.me.previewBoardInvite({ payload: { code } })),
+    retry: false,
+    gcTime: 0,
+  });
+}
+
+function boardsQueryOptions(viewer: string) {
+  return queryOptions({
+    queryKey: queryKeys.boards(viewer),
+    queryFn: () => runApi((client) => client.me.boards()),
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+function standingsQueryOptions(
+  viewer: string,
+  id: string,
+  window: UsageRangeId,
+  metric: LeaderboardMetric,
+) {
+  return queryOptions({
+    queryKey: [...queryKeys.boards(viewer), id, window, metric],
+    queryFn: () =>
+      runApi((client) => client.me.standings({ params: { id }, query: { window, metric } })),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: 30000,
+  });
+}
+
 const devicesQueryOptions = queryOptions({
   queryKey: queryKeys.devices,
   queryFn: () => runApi((client) => client.me.listDevices()),
@@ -76,19 +117,30 @@ const statsQueryOptions = queryOptions({
   staleTime: 30_000,
 });
 
+/**
+ * The leaderboard, one API page per query page. Each page asks for the ranks
+ * after `offset` under the same metric and window; the first page sends no
+ * offset, so its URL (and shared cache entry) is the unpaged one. A missing
+ * `nextOffset` (a response cached before pagination) reads as the last page.
+ * `source` limits the ranking to one agent (Nightmaxxing's agent filter).
+ */
 function leaderboardQueryOptions(
   metric: LeaderboardMetric,
   window: LeaderboardWindow,
   source?: string,
 ) {
-  return queryOptions({
+  const filter = source === undefined ? { metric, window } : { metric, source, window };
+
+  return infiniteQueryOptions({
     queryKey: queryKeys.leaderboardList(metric, window, source),
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       runApi((client) =>
         client.leaderboard.list({
-          query: source === undefined ? { metric, window } : { metric, source, window },
+          query: pageParam === 0 ? filter : { ...filter, offset: pageParam },
         }),
       ),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     staleTime: 30_000,
   });
 }
@@ -109,11 +161,17 @@ function cliLoginRequestQueryOptions(code: string) {
   });
 }
 
-function profileDailyQueryOptions(login: string) {
+function profileDailyQueryOptions(login: string, year?: number) {
+  const key = queryKeys.profileDaily(login);
+  const range =
+    year === undefined ? {} : { includeRank: true, since: `${year}-01-01`, until: `${year}-12-31` };
   return queryOptions({
-    queryKey: queryKeys.profileDaily(login),
+    queryKey: year === undefined ? key : ([...key, year] as const),
     queryFn: () =>
-      runApi((client) => client.profiles.daily({ params: { login }, query: { groupBy: "model" } })),
+      // Grouped by agent and model: the page filters by agent in the browser.
+      runApi((client) =>
+        client.profiles.daily({ params: { login }, query: { groupBy: "sourceModel", ...range } }),
+      ),
     staleTime: 30_000,
   });
 }
@@ -145,6 +203,9 @@ async function invalidatePublicViews(queryClient: QueryClient, login?: string): 
 }
 
 export {
+  boardInviteQueryOptions,
+  boardsQueryOptions,
+  standingsQueryOptions,
   adminUsersQueryOptions,
   cliLoginRequestQueryOptions,
   devicesQueryOptions,

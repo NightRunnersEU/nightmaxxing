@@ -1,7 +1,7 @@
 import { ProfileIdentityResponse, ProfileInsightsResponse } from "@nightmaxxing/api-contract";
 
 import { fetchPublicProfile } from "./public-api";
-import { isRecapMonth, monthBounds, type RecapData } from "./recap";
+import { isRecapMonth, monthBounds, type RecapData } from "./monthly-recap";
 
 /**
  * Everything a recap card renders, read anonymously like the profile OG card.

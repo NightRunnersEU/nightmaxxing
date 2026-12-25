@@ -7,7 +7,7 @@ type Profile = typeof ProfileResponse.Type;
 
 const OG_IMAGE_HEIGHT = 630;
 /** Bump when the card's rendering changes so versioned image URLs refresh. */
-const OG_IMAGE_STYLE_VERSION = 4;
+const OG_IMAGE_STYLE_VERSION = 5;
 const OG_IMAGE_WIDTH = 1200;
 
 /** The site-wide card (`/og-card`), used by every page without its own image. */
@@ -27,7 +27,7 @@ function profileOgDescription(profile: Profile): string {
 
   return `${profile.user.login} has spent ${formatUsd(stats.spendUsd)} across ${formatInteger(
     stats.activeDays,
-  )} active days and ${formatTokens(stats.totalTokens)} tokens.`;
+  )} active ${stats.activeDays === 1 ? "day" : "days"} and ${formatTokens(stats.totalTokens)} tokens.`;
 }
 
 interface OgMetric {

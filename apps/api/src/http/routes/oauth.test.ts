@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Logger, Option } from "effect";
-import { HttpRouter } from "effect/unstable/http";
-import * as FetchHttpClient from "effect/unstable/http/FetchHttpClient";
+import { HttpRouter } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { describe, expect, it } from "vite-plus/test";
 
 import { AccountLinkConflict, AuthService, type OAuthProfile } from "../../auth/service";
@@ -122,6 +122,25 @@ describe("oauth routes", () => {
       "https://maxxing.nrght.eu/login?error=oauth_failed&provider=google&redirect=%2Fsettings",
     );
     expect(cookieValue(setCookies(response), "tmx_oauth_state")).toBe("");
+  });
+
+  it("returns to the board invite marker after sign-in", async () => {
+    const { handler } = oauthHandler();
+    const start = new URL("https://api.maxxing.nrght.eu/auth/github/start");
+    start.searchParams.set("redirect", "/leaderboard/join#resume");
+    const cookies = setCookies(
+      await handler(new Request(start, { headers: { host: start.host } })),
+    );
+    const state = cookieValue(cookies, "tmx_oauth_state")!;
+    const response = await handler(
+      callbackRequest(`code=abc&state=${state}`, {
+        tmx_oauth_pkce: cookieValue(cookies, "tmx_oauth_pkce")!,
+        tmx_oauth_state: state,
+      }),
+    );
+    expect(response.headers.get("location")).toBe(
+      "https://maxxing.nrght.eu/leaderboard/join#resume",
+    );
   });
 
   it("exchanges with the PKCE verifier, clears round-trip cookies, and drops the prior session", async () => {
@@ -378,6 +397,7 @@ function oauthHandler(
       AuthService,
       AuthService.of({
         listAccounts: () => Effect.succeed([]),
+        refreshGitHubLogin: () => Effect.void,
         resolveSession: (token) =>
           options.resolveSession === "fail"
             ? Effect.die(new Error("D1 down"))

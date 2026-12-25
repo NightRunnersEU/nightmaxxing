@@ -7,6 +7,7 @@ import { shiftDayKey } from "../date-keys";
 import {
   makeProfilesService,
   MAX_DAILY_RANGE_DAYS,
+  PROFILE_INDEX_PAGE_SIZE,
   profileDailyBounds,
   profileDailyRange,
   ProfilesRepository,
@@ -152,6 +153,7 @@ async function makeProfileService(
           Effect.succeed(
             login === "target"
               ? Option.some({
+                  githubLogin: "Target-GH",
                   shadowBanned,
                   user: {
                     avatarUrl: null,
@@ -162,6 +164,7 @@ async function makeProfileService(
                 })
               : Option.none(),
           ),
+        index: () => Effect.die("unused"),
         leaderboardRank: (input) => {
           onLeaderboardRank?.(input);
           return Effect.succeed(7);
@@ -183,6 +186,7 @@ describe("ProfilesService shadow-ban visibility", () => {
           findUserByLogin: () =>
             Effect.succeed(
               Option.some({
+                githubLogin: null,
                 shadowBanned: false,
                 user: {
                   avatarUrl: "https://avatars.githubusercontent.com/u/1?v=4",
@@ -192,6 +196,7 @@ describe("ProfilesService shadow-ban visibility", () => {
                 },
               }),
             ),
+          index: () => Effect.die("unused"),
           leaderboardRank,
           stats,
         }),
@@ -233,7 +238,12 @@ describe("ProfilesService shadow-ban visibility", () => {
     const profile = await Effect.runPromise(service.getProfile("target", null));
 
     expect(profile).toMatchObject({ stats: { leaderboardRank: 7 } });
-    expect(profile.user).toEqual({ avatarUrl: null, login: "target", name: null });
+    expect(profile.user).toEqual({
+      avatarUrl: null,
+      githubLogin: "Target-GH",
+      login: "target",
+      name: null,
+    });
   });
 
   it("returns not found for anonymous and other viewers of a banned profile", async () => {
@@ -276,6 +286,30 @@ describe("ProfilesService shadow-ban visibility", () => {
 });
 
 describe("ProfilesService.getDaily", () => {
+  it("only ranks when requested and caps the ranking at the same day as the rows", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-21T23:30:00Z"));
+    try {
+      const onRank = vi.fn();
+      const service = await makeProfileService(false, onRank);
+      const year = { groupBy: "sourceModel", since: "2026-01-01", until: "2026-12-31" } as const;
+      await Effect.runPromise(service.getDaily("target", year, null));
+      expect(onRank).not.toHaveBeenCalled();
+
+      const recap = await Effect.runPromise(
+        service.getDaily("target", { ...year, includeRank: true }, null),
+      );
+      expect(recap.leaderboardRank).toBe(7);
+      expect(onRank).toHaveBeenCalledExactlyOnceWith({
+        since: "2026-01-01",
+        until: "2026-06-22",
+        userId: "user_target",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("queries exactly the range it reports, from year start to the ceiling", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-21T23:30:00Z"));
@@ -343,5 +377,65 @@ describe("ProfilesService.getDaily", () => {
       ),
     ).rejects.toBeInstanceOf(BadRequest);
     expect(onDaily).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProfilesService.getIndex", () => {
+  function makeIndexService(total: number) {
+    const logins = Array.from(
+      { length: total },
+      (_, index) => `u${String(index).padStart(5, "0")}`,
+    );
+    const inputs: { after: string | null; limit: number; until: string }[] = [];
+    const service = Effect.runPromise(
+      makeProfilesService().pipe(
+        Effect.provideService(ProfilesRepository, {
+          daily: () => Effect.die("unused"),
+          findUserByLogin: () => Effect.die("unused"),
+          index: (input) => {
+            inputs.push(input);
+            const rest = logins.filter((login) => input.after === null || login > input.after);
+            return Effect.succeed(
+              rest.slice(0, input.limit).map((login) => ({ lastDate: "2026-06-01", login })),
+            );
+          },
+          leaderboardRank: () => Effect.die("unused"),
+          stats: () => Effect.die("unused"),
+        }),
+      ),
+    );
+
+    return { inputs, service };
+  }
+
+  it("names the last login of a full page as the next cursor", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-12T22:30:00Z"));
+    try {
+      const { inputs, service } = makeIndexService(PROFILE_INDEX_PAGE_SIZE + 5);
+      const first = await Effect.runPromise((await service).getIndex(null));
+      const last = await Effect.runPromise((await service).getIndex(first.nextAfter));
+
+      expect(first.entries).toHaveLength(PROFILE_INDEX_PAGE_SIZE);
+      expect(first.nextAfter).toBe(first.entries.at(-1)?.login);
+      expect(last.entries).toHaveLength(5);
+      expect(last.nextAfter).toBeNull();
+      // One extra row tells a full last page apart; read up to the ingest ceiling.
+      expect(inputs).toEqual([
+        { after: null, limit: PROFILE_INDEX_PAGE_SIZE + 1, until: "2026-06-13" },
+        { after: first.nextAfter, limit: PROFILE_INDEX_PAGE_SIZE + 1, until: "2026-06-13" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends on a page that is exactly full", async () => {
+    const { service } = makeIndexService(PROFILE_INDEX_PAGE_SIZE);
+
+    const page = await Effect.runPromise((await service).getIndex(null));
+
+    expect(page.entries).toHaveLength(PROFILE_INDEX_PAGE_SIZE);
+    expect(page.nextAfter).toBeNull();
   });
 });

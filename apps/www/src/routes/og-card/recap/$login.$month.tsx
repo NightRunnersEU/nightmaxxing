@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
-import { loadRecapData } from "../../../lib/recap-data";
+import { loadRecapData } from "../../../lib/monthly-recap-data";
 import { RecapOgCard } from "../-components/recap-og-card";
 
 /** The HTML the recap PNG (`/og/recap/:login/:month.png`) is captured from. */

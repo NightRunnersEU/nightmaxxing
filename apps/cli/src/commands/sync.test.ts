@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Cause, Effect, Fiber, Layer, Option } from "effect";
-import * as HttpClientError from "effect/unstable/http/HttpClientError";
-import * as HttpClientRequest from "effect/unstable/http/HttpClientRequest";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { TestClock } from "effect/testing";
 import { Unauthorized, UserId, type AuthUser } from "@nightmaxxing/api-contract";
 import { describe, expect, it } from "vite-plus/test";
@@ -834,7 +834,7 @@ describe("sync source outcomes", () => {
     expect(uploadPayload?.reports).toMatchObject([
       {
         command: [
-          "ccusage@^20.0.22",
+          "ccusage@^20.1.3",
           "codex",
           "daily",
           "--json",
@@ -997,7 +997,7 @@ describe("sync source outcomes", () => {
     ]);
     // OMP's session paths stay out of the uploaded command.
     const command = [
-      "ccusage@^20.0.22",
+      "ccusage@^20.1.3",
       "pi",
       "daily",
       "--json",

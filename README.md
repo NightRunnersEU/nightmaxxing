@@ -44,7 +44,9 @@ nightmaxxing bootstrap
 ```
 
 `bootstrap` signs you in, syncs the usage already on your machine, optionally
-installs automatic syncing, and opens your public profile.
+installs automatic syncing, and opens your public profile. On Linux without
+a systemd user manager, decline automatic syncing during setup and follow
+[Linux without systemd](#linux-without-systemd).
 
 ## How it works
 
@@ -107,9 +109,10 @@ nightmaxxing upgrade                       # Upgrade the CLI and refresh the ser
 nightmaxxing logout                        # Revoke this device's CLI token
 ```
 
-The background service supports macOS, Linux, and Windows. It uses the global
-`nightmaxxing` binary and keeps itself current through the package manager that
-installed the CLI when that package manager can be detected.
+The background service schedules a self-updating runner every five minutes
+with launchd on macOS, a systemd user timer on Linux, or Task Scheduler on
+Windows. Linux installs check that `systemctl --user` can reach the user
+manager before writing service files.
 
 Custom agent log roots (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_DATA_DIR`,
 `GEMINI_DATA_DIR`, `COPILOT_HOME`, `COPILOT_OTEL_FILE_EXPORTER_PATH`,
@@ -122,6 +125,35 @@ your shell when you run `nightmaxxing service install` or
 `nightmaxxing service doctor` warns when they drift. Without `HERMES_HOME`, both
 `sync` and the service read the default Hermes root plus every named profile
 under `~/.hermes/profiles/`.
+
+### Linux without systemd
+
+Run `nightmaxxing service install --backend manual` to install the wrapper and
+self-updating runner. If an earlier install left systemd units behind, run
+`nightmaxxing service uninstall` first. Your login stays in place.
+
+Schedule the printed wrapper path every five minutes as the same user.
+For cron (including a cron daemon managed by OpenRC), add this line with
+`crontab -e`, adjusting the path if you use a custom config directory.
+
+```cron
+*/5 * * * * "$HOME/.config/nightmaxxing/nightmaxxing.sh"
+```
+
+For runit, put the following executable `run` file in a service directory
+watched by your user's `runsvdir`, such as `~/service/nightmaxxing-sync/run`.
+After each sync, the process sleeps for five minutes before runit restarts it.
+
+```sh
+#!/bin/sh
+"$HOME/.config/nightmaxxing/nightmaxxing.sh" || true
+exec sleep 300
+```
+
+`service doctor` checks the wrapper and runner. Only your scheduler can tell
+you whether the job is enabled, so check the last successful sync with
+`nightmaxxing service status`. Repair and upgrades preserve manual mode.
+Remove the external job yourself when uninstalling or switching back to systemd.
 
 ## Privacy
 
@@ -137,7 +169,7 @@ automatically; revoke one with `nightmaxxing logout` or from
 
 ## Development
 
-Use Bun 1.4.2 and Node.js 24.18.0 (the CI runtime). Vite+ is installed locally;
+Use Bun 1.4.4 and Node.js 24.18.0 (the CI runtime). Vite+ is installed locally;
 no global CLI installation is required.
 
 ```bash

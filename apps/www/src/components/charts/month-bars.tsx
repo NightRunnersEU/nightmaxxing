@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
 import { cn } from "../../lib/cn";
-import { formatMonth, formatMonthLong, formatUsd } from "../../lib/format";
+import { formatMonth, formatMonthLong } from "../../lib/format";
 import { barAnchor, BarChart, ColumnSpotlight, hiddenWhenNarrow } from "./axis";
 import {
   barCenter,
@@ -17,7 +17,7 @@ import { segmentTooltipRows, type ChartSegment } from "./series";
 import { ChartLiveRegion, ChartTooltip } from "./tooltip";
 import { useChartCursor } from "./use-chart-cursor";
 
-/** A stacked per-model total (spend by default) per calendar month, labelled above each bar. */
+/** Usage per calendar month with value labels above each bar. */
 
 interface MonthPoint {
   /** YYYY-MM */
@@ -29,13 +29,13 @@ interface MonthPoint {
 const HEIGHT = 220;
 
 function MonthBars({
+  ariaLabel,
   months,
-  valueFormatter = formatUsd,
-  valueLabel = "Spend",
+  valueFormatter,
 }: {
+  ariaLabel: string;
   months: readonly MonthPoint[];
-  valueFormatter?: (value: number) => string;
-  valueLabel?: string;
+  valueFormatter: (value: number) => string;
 }) {
   const cursor = useChartCursor(months.length);
   const hovered = cursor.active;
@@ -49,7 +49,7 @@ function MonthBars({
 
   return (
     <BarChart
-      ariaLabel={`Monthly ${valueLabel.toLowerCase()} across ${months.length} months`}
+      ariaLabel={ariaLabel}
       columns={months.length}
       format={valueFormatter}
       height={HEIGHT}

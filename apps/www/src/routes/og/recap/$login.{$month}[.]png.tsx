@@ -2,8 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { captureOgCardScreenshot, renderOgImage, type OgImageDeps } from "../../../lib/og-image";
 import { getOgRuntimeEnv } from "../../../lib/og-runtime";
-import { recapOgVersion, type RecapData } from "../../../lib/recap";
-import { loadRecapData } from "../../../lib/recap-data";
+import { recapOgVersion, type RecapData } from "../../../lib/monthly-recap";
+import { loadRecapData } from "../../../lib/monthly-recap-data";
 
 /**
  * A monthly recap's Open Graph PNG, captured from `/og-card/recap/...` and

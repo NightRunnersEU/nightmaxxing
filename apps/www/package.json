@@ -10,6 +10,7 @@
     "@fontsource/geist-mono": "catalog:",
     "@fontsource/geist-sans": "catalog:",
     "@nightmaxxing/api-contract": "workspace:*",
+    "@number-flow/react": "^0.6.2",
     "@phosphor-icons/react": "catalog:",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "catalog:",

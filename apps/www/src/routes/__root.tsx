@@ -10,6 +10,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { Footer } from "../components/footer";
 import { Nav } from "../components/nav";
 import { NotFoundPage } from "../components/not-found";
+import { RecapEntry } from "../components/recap/recap-entry";
 import { cn } from "../lib/cn";
 import {
   DEFAULT_APPLE_TOUCH_ICON_URL,
@@ -17,7 +18,7 @@ import {
   faviconUrlFromMatches,
 } from "../lib/favicon";
 import { githubStarsQueryOptions } from "../lib/github-stars";
-import { organizationSchema, webSiteSchema } from "../lib/jsonld";
+import { jsonLdScript, organizationSchema, webSiteSchema } from "../lib/jsonld";
 import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH, SITE_OG_IMAGE_URL } from "../lib/og";
 import { meQueryOptions } from "../lib/queries";
 import { SITE_DESCRIPTION, SITE_NAME } from "../lib/site";
@@ -59,16 +60,7 @@ function rootHead({ notFound = false }: { notFound?: boolean } = {}) {
       { rel: "apple-touch-icon", href: DEFAULT_APPLE_TOUCH_ICON_URL },
       { rel: "stylesheet", href: styles },
     ],
-    scripts: [
-      {
-        type: "application/ld+json",
-        children: JSON.stringify(organizationSchema()),
-      },
-      {
-        type: "application/ld+json",
-        children: JSON.stringify(webSiteSchema()),
-      },
-    ],
+    scripts: [jsonLdScript(organizationSchema()), jsonLdScript(webSiteSchema())],
   };
 }
 
@@ -102,14 +94,17 @@ function RootDocument() {
       </head>
       <body className="min-h-screen antialiased">
         {isOgCard ? null : (
-          <a
-            href="#content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:border focus:border-border focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            Skip to content
-          </a>
+          <>
+            <a
+              href="#content"
+              className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:border focus:border-border focus:bg-background focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-foreground"
+            >
+              Skip to content
+            </a>
+            <RecapEntry />
+            <Nav />
+          </>
         )}
-        {isOgCard ? null : <Nav />}
         <main
           id="content"
           className={cn(!isOgCard && "mx-4 max-w-5xl border-x border-border lg:mx-auto")}

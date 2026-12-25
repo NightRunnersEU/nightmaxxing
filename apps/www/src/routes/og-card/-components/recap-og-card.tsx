@@ -1,6 +1,6 @@
 import { cn } from "../../../lib/cn";
 import { formatMonthLong } from "../../../lib/format";
-import { recapOgMetrics, type RecapData } from "../../../lib/recap";
+import { recapOgMetrics, type RecapData } from "../../../lib/monthly-recap";
 import { OgCardFrame } from "./og-cards";
 
 /**

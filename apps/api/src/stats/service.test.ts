@@ -2,15 +2,17 @@ import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { StatsResponse } from "@nightmaxxing/api-contract";
-import type { StatsTotals, StatsWindow } from "@nightmaxxing/api-contract";
+import type { StatsRange, StatsTotals } from "@nightmaxxing/api-contract";
 
 import { type EdgeCacheLike, makeEdgeJsonCache } from "../cloudflare/edge-cache";
+import { AfterResponse } from "../after-response";
+import { makeTestLogger } from "../testing/logger";
 import {
   makeStatsService,
+  statsRangeStarts,
   StatsRepository,
-  statsWindowStarts,
+  type StatsRangeStarts,
   type StatsSnapshot,
-  type StatsWindowStarts,
 } from "./service";
 
 const emptyTotals: StatsTotals = {
@@ -28,9 +30,8 @@ const emptyTotals: StatsTotals = {
   userCount: 0,
 };
 
-function emptyWindow(since: string): StatsWindow {
+function emptyRange(since: string): StatsRange {
   return {
-    dailyByModel: [],
     modelsBySpend: [],
     modelsByTokens: [],
     since,
@@ -40,24 +41,43 @@ function emptyWindow(since: string): StatsWindow {
 }
 
 const emptySnapshot: StatsSnapshot = {
-  windows: {
-    last30d: emptyWindow("2026-06-10"),
-    ytd: emptyWindow("2026-01-01"),
+  daily: [],
+  dailyByModel: [],
+  dailyBySource: [],
+  ranges: {
+    "1m": emptyRange("2026-06-10"),
+    "2m": emptyRange("2026-05-11"),
+    "2w": emptyRange("2026-06-26"),
+    "3m": emptyRange("2026-04-11"),
+    "6m": emptyRange("2026-01-09"),
+    ytd: emptyRange("2026-01-01"),
   },
+  until: "2026-07-10",
 };
 
-describe("statsWindowStarts", () => {
-  it("derives year-to-date from the current UTC year instead of a fixed year", () => {
-    expect(statsWindowStarts(new Date("2027-01-05T12:00:00.000Z"))).toEqual({
-      last30d: "2026-12-07",
+describe("statsRangeStarts", () => {
+  it("ends every trailing range today and starts year to date on Jan 1", () => {
+    expect(statsRangeStarts(new Date("2026-07-09T20:00:00.000Z"))).toEqual({
+      "1m": "2026-06-10",
+      "2m": "2026-05-11",
+      "2w": "2026-06-26",
+      "3m": "2026-04-11",
+      "6m": "2026-01-09",
+      ytd: "2026-01-01",
+    });
+  });
+
+  it("derives year to date from the current UTC year, even when trailing ranges reach back", () => {
+    expect(statsRangeStarts(new Date("2027-01-05T12:00:00.000Z"))).toMatchObject({
+      "1m": "2026-12-07",
       ytd: "2027-01-01",
     });
   });
 });
 
 describe("StatsService.getStats", () => {
-  it("asks for every window plus the future-date ceiling, and adds generatedAt", async () => {
-    const calls: Array<{ limit: number; until: string; windows: StatsWindowStarts }> = [];
+  it("asks for every range plus the future-date ceiling, and adds generatedAt", async () => {
+    const calls: Array<{ limit: number; ranges: StatsRangeStarts; until: string }> = [];
     const service = await Effect.runPromise(
       makeStatsService({
         now: () => new Date("2026-07-09T20:00:00.000Z"),
@@ -77,12 +97,19 @@ describe("StatsService.getStats", () => {
     expect(calls).toEqual([
       {
         limit: 10,
+        ranges: {
+          "1m": "2026-06-10",
+          "2m": "2026-05-11",
+          "2w": "2026-06-26",
+          "3m": "2026-04-11",
+          "6m": "2026-01-09",
+          ytd: "2026-01-01",
+        },
         until: "2026-07-10",
-        windows: { last30d: "2026-06-10", ytd: "2026-01-01" },
       },
     ]);
     expect(response.generatedAt).toBe("2026-07-09T20:00:00.000Z");
-    expect(response.windows.ytd.totals.totalTokens).toBe(0);
+    expect(response.ranges.ytd.totals.totalTokens).toBe(0);
   });
 
   it("serves repeat reads from the edge cache without touching D1", async () => {
@@ -122,6 +149,135 @@ describe("StatsService.getStats", () => {
     const third = await Effect.runPromise(service.getStats());
     expect(snapshots).toBe(2);
     expect(third.generatedAt).toBe("2026-07-09T20:01:00.000Z");
+  });
+});
+
+describe("StatsService.getStats stale-while-revalidate", () => {
+  const cacheKey = "https://api.maxxing.nrght.eu/__cache/stats";
+
+  /** A service over an edge cache whose clock and D1 snapshot count tests control. */
+  async function swrService(
+    options: {
+      fail?: () => boolean;
+      runAfterResponse?: (effect: Effect.Effect<void>) => Effect.Effect<void>;
+    } = {},
+  ) {
+    const state = { clock: new Date("2026-07-09T20:00:00.000Z"), snapshots: 0 };
+    const service = await Effect.runPromise(
+      makeStatsService({
+        cache: makeEdgeJsonCache({
+          cache: memoryEdgeCache(),
+          decode: Schema.decodeUnknownOption(StatsResponse),
+          key: cacheKey,
+          ttlSeconds: 86_400,
+        }),
+        now: () => state.clock,
+      }).pipe(
+        Effect.provideService(StatsRepository, {
+          snapshot: () =>
+            Effect.suspend(() => {
+              state.snapshots += 1;
+              return options.fail?.() === true
+                ? Effect.die(new Error("D1 unavailable"))
+                : Effect.succeed(emptySnapshot);
+            }),
+        }),
+      ),
+    );
+    const { runAfterResponse } = options;
+    const read = () =>
+      Effect.runPromise(
+        runAfterResponse === undefined
+          ? service.getStats()
+          : service
+              .getStats()
+              .pipe(Effect.provideService(AfterResponse, { run: runAfterResponse })),
+      );
+    const at = (iso: string) => {
+      state.clock = new Date(iso);
+    };
+
+    return { at, read, state };
+  }
+
+  it("serves a stale snapshot at once and rebuilds it after the response", async () => {
+    const deferred: Array<Effect.Effect<void>> = [];
+    const { at, read, state } = await swrService({
+      runAfterResponse: (effect) => Effect.sync(() => void deferred.push(effect)),
+    });
+
+    const first = await read();
+    at("2026-07-09T20:11:00.000Z");
+    const stale = await read();
+
+    expect(stale.generatedAt).toBe(first.generatedAt);
+    expect(state.snapshots).toBe(1);
+    expect(deferred).toHaveLength(1);
+
+    await Effect.runPromise(deferred[0]!);
+    expect(state.snapshots).toBe(2);
+    expect((await read()).generatedAt).toBe("2026-07-09T20:11:00.000Z");
+  });
+
+  it("schedules one rebuild however many stale reads arrive meanwhile", async () => {
+    const deferred: Array<Effect.Effect<void>> = [];
+    const { at, read } = await swrService({
+      runAfterResponse: (effect) => Effect.sync(() => void deferred.push(effect)),
+    });
+
+    await read();
+    at("2026-07-09T20:30:00.000Z");
+    await Promise.all([read(), read(), read()]);
+    expect(deferred).toHaveLength(1);
+
+    // Once it settles, the next stale read may schedule another.
+    await Effect.runPromise(deferred[0]!);
+    at("2026-07-09T20:50:00.000Z");
+    await read();
+    expect(deferred).toHaveLength(2);
+  });
+
+  it("serves a fresh snapshot without scheduling anything", async () => {
+    const deferred: Array<Effect.Effect<void>> = [];
+    const { at, read, state } = await swrService({
+      runAfterResponse: (effect) => Effect.sync(() => void deferred.push(effect)),
+    });
+
+    await read();
+    at("2026-07-09T20:09:59.000Z");
+    await read();
+
+    expect([state.snapshots, deferred.length]).toEqual([1, 0]);
+  });
+
+  it("rebuilds a stale snapshot inline where nothing runs after the response", async () => {
+    const { at, read, state } = await swrService();
+
+    await read();
+    at("2026-07-09T20:11:00.000Z");
+
+    expect((await read()).generatedAt).toBe("2026-07-09T20:11:00.000Z");
+    expect(state.snapshots).toBe(2);
+  });
+
+  it("logs a failed background rebuild, keeps the stale snapshot, and retries later", async () => {
+    const logs = makeTestLogger();
+    let failing = false;
+    const deferred: Array<Effect.Effect<void>> = [];
+    const { at, read } = await swrService({
+      fail: () => failing,
+      runAfterResponse: (effect) => Effect.sync(() => void deferred.push(effect)),
+    });
+
+    const first = await read();
+    failing = true;
+    at("2026-07-09T20:11:00.000Z");
+    await read();
+    await Effect.runPromise(deferred[0]!.pipe(Effect.provide(logs.layer)));
+
+    expect(logs.entries.map((entry) => entry.message)).toEqual(["stats rebuild failed"]);
+    expect((await read()).generatedAt).toBe(first.generatedAt);
+    expect(deferred).toHaveLength(2);
   });
 });
 
