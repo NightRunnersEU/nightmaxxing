@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { defaultCliArgv, normalizeRootVersionArgv } from "./entrypoint";
+import { defaultCliArgv, normalizeRecapYearArgv, normalizeRootVersionArgv } from "./entrypoint";
 
 describe("defaultCliArgv", () => {
   it("uses Node-style argv when argv[1] is a script path", () => {
@@ -23,5 +23,31 @@ describe("defaultCliArgv", () => {
 describe("normalizeRootVersionArgv", () => {
   it("maps root -v to --version", () => {
     expect(normalizeRootVersionArgv(["-v"])).toEqual(["--version"]);
+  });
+});
+
+describe("normalizeRecapYearArgv", () => {
+  it.each([
+    ["2026"],
+    ["1999"],
+    ["2026", "--json"],
+    ["--verbose", "2026"],
+    ["--log-level", "debug", "2026"],
+    ["2026", "--help"],
+  ])("reads %s %s %s as a recap", (...argv) => {
+    const typed = argv.filter((value) => value !== undefined);
+    expect(normalizeRecapYearArgv(typed)).toEqual(["recap", ...typed]);
+  });
+
+  it.each([
+    [[]],
+    [["recap", "2026"]],
+    [["sync", "--since", "2026"]],
+    [["26"]],
+    [["20266"]],
+    [["--log-level", "2026"]],
+    [["--", "2026"]],
+  ])("leaves %j alone", (argv) => {
+    expect(normalizeRecapYearArgv(argv)).toEqual(argv);
   });
 });

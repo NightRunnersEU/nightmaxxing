@@ -1,0 +1,7 @@
+{
+  "cli": "current",
+  "endpoint": "profiles.get",
+  "method": "GET",
+  "path": "/profiles/:login",
+  "url": "/profiles/alex"
+}

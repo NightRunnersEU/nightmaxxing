@@ -22,6 +22,10 @@ changes in detail.
   longest streak, the cache hit rate and a persona, and a card to restyle, download as a PNG (wide,
   post or story) or share. Built on upstream's Recap player; the scenes are from
   [ascii.rest](https://ascii.rest). Linked from profiles and a site banner in December and January.
+- `nightmaxxing recap [year]`, or `nightmaxxing 2026` for short: Wrapped in the terminal, with an
+  animated ASCII scene, the year's figures and heatmap, top models and persona. Left and right
+  change the scene, `q` quits and leaves the card behind. `--still` skips the animation, `--json` is
+  for scripts, and pipes, `NO_COLOR` and small windows get plain text.
 - The profile Agents section can rank agents by spend or by tokens.
 
 ### Changed
@@ -29,6 +33,12 @@ changes in detail.
 - The monthly recap code moved to `lib/monthly-recap.ts`; its pages and links are unchanged.
 - `nightmaxxing stats` formats amounts like the website: "$1.2M" from a million, and values past
   a quadrillion show as a capped `>999T`.
+
+### Fixed
+
+- `nightmaxxing stats` says what went wrong when the API can't be reached, instead of "unexpected CLI
+  failure".
+- `nightmaxxing stats` works for the owner of a hidden profile, as the website already does.
 
 ### Server
 

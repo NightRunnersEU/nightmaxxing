@@ -372,6 +372,34 @@ describe.skipIf(process.platform === "win32").concurrent("CLI argv parsing", () 
     });
   });
 
+  it.each([
+    ["stats", "stats", "failed to fetch your stats"],
+    ["recap", "recap", "failed to fetch your recap"],
+    ["2026", "recap", "failed to fetch your recap"],
+  ])("explains an unreachable API: %s", { timeout: 30_000 }, async (command, code, message) => {
+    const run = await runCli([command, "--json"], { env: { NIGHTMAXXING_API_TOKEN: "tmx_test" } });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe("");
+    expect(JSON.parse(run.stderr)).toEqual({
+      error: {
+        code,
+        hint: "check your network and try again",
+        message: expect.stringContaining(message),
+      },
+      status: "error",
+    });
+  });
+
+  it("reads any four digits as a recap year", { timeout: 30_000 }, async () => {
+    const run = await runCli(["1999"]);
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toMatch(
+      /^error: no recap for "1999"\nhint: pick a year from 2024 to \d{4}\n$/,
+    );
+  });
+
   it("exits non-zero when every source fails", { timeout: 30_000 }, async () => {
     const run = await runCli(["sync", "--dry-run"], {
       ccusage: "fail",

@@ -10,6 +10,7 @@ import { apiFailureMessage, ME_RETRY_POLICY, withApiRetry } from "../api-failure
 import { isUnauthorizedError } from "../auth-validation";
 import { booleanFlag } from "../flags";
 import { formatUrl, humanFrame, humanLog, humanSpinner, writeJson } from "../output";
+import { formatTokens, formatUsd } from "../recap/wrapped";
 import { ApiClientService, ConfigService } from "../services";
 import type { NightmaxxingApiClient } from "../services/api-client";
 import { NotLoggedInError } from "./whoami";
@@ -195,19 +196,6 @@ function localMonthKey(now: Date): string {
   return localDayKey(now).slice(0, 7);
 }
 
-const usd0 = new Intl.NumberFormat("en-US", {
-  currency: "USD",
-  maximumFractionDigits: 0,
-  style: "currency",
-});
-
-const usd2 = new Intl.NumberFormat("en-US", {
-  currency: "USD",
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 2,
-  style: "currency",
-});
-
 const integer = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
 const monthName = new Intl.DateTimeFormat("en-US", {
@@ -215,59 +203,6 @@ const monthName = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   year: "numeric",
 });
-
-const usdCompact = new Intl.NumberFormat("en-US", {
-  currency: "USD",
-  maximumFractionDigits: 1,
-  minimumFractionDigits: 0,
-  notation: "compact",
-  style: "currency",
-});
-
-/** Fabricated values past this print as a fixed cap (the website's rule). */
-const DISPLAY_CEILING = 1e15;
-
-/** The website's formatUsd: whole dollars from $100, "$1.2M" from $1M, capped at ">$999T". */
-function formatUsd(value: number): string {
-  if (Number.isNaN(value)) {
-    return "—";
-  }
-  const magnitude = Math.abs(value);
-  if (magnitude >= DISPLAY_CEILING) {
-    return value < 0 ? "<-$999T" : ">$999T";
-  }
-  if (magnitude >= 1e6) {
-    return usdCompact.format(value);
-  }
-
-  return magnitude >= 100 ? usd0.format(value) : usd2.format(value);
-}
-
-/** The website's formatTokens, so both read alike. */
-function formatTokens(value: number): string {
-  if (Number.isNaN(value)) {
-    return "—";
-  }
-  const magnitude = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  if (magnitude >= DISPLAY_CEILING) {
-    return value < 0 ? "<-999T" : ">999T";
-  }
-  if (magnitude >= 1e12) {
-    return `${sign}${(magnitude / 1e12).toFixed(2)}T`;
-  }
-  if (magnitude >= 1e9) {
-    return `${sign}${(magnitude / 1e9).toFixed(2)}B`;
-  }
-  if (magnitude >= 1e6) {
-    return `${sign}${(magnitude / 1e6).toFixed(1)}M`;
-  }
-  if (magnitude >= 1e3) {
-    return `${sign}${(magnitude / 1e3).toFixed(1)}K`;
-  }
-
-  return value.toFixed(0);
-}
 
 function countOf(value: number, singular: string): string {
   return `${integer.format(value)} ${value === 1 ? singular : `${singular}s`}`;
@@ -284,6 +219,6 @@ function monthLabel(month: string): string {
   return monthName.format(new Date(`${month}-01T00:00:00Z`));
 }
 
-export { formatTokens, formatUsd, localDayKey, statsCommand, statsEffect, statsLines };
+export { localDayKey, statsCommand, statsEffect, statsLines };
 
 export type { StatsOptions, StatsReport };

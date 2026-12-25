@@ -58,7 +58,10 @@ interface CliRequestFixture {
   cli: string;
   endpoint: string;
   method: string;
+  /** The endpoint's route, like `/profiles/:login`. */
   path: string;
+  /** What was requested, when that is not the route itself. */
+  url?: string;
 }
 
 const fixtureRoot = join(
@@ -100,6 +103,8 @@ const ReleasedSyncUsageResponse = Schema.Struct({
   upserted: Schema.Number,
 });
 
+const ReleasedDateRange = Schema.Struct({ firstDate: Schema.String, lastDate: Schema.String });
+
 const RELEASED_CLI_RESPONSES: Record<string, Schema.Top> = {
   "cliLogin.poll": Schema.Union([
     Schema.Struct({ status: Schema.Literal("pending") }),
@@ -117,7 +122,73 @@ const RELEASED_CLI_RESPONSES: Record<string, Schema.Top> = {
     userCode: Schema.String,
     verificationUri: Schema.String,
   }),
+  // `stats` (0.1.2+) and `recap` (0.1.3+).
+  "insights.profile": Schema.Struct({
+    agents: Schema.Array(
+      Schema.Struct({
+        activeDays: Schema.Number,
+        source: Schema.String,
+        spendUsd: Schema.Number,
+        totalTokens: Schema.Number,
+      }),
+    ),
+    longestStreakDays: Schema.Number,
+    peakDay: Schema.NullOr(Schema.Struct({ date: Schema.String, spendUsd: Schema.Number })),
+    range: ReleasedDateRange,
+    spendRank: Schema.NullOr(Schema.Number),
+    topModel: Schema.NullOr(
+      Schema.Struct({ model: Schema.String, spendUsd: Schema.Number, totalTokens: Schema.Number }),
+    ),
+    totals: Schema.Struct({
+      activeDays: Schema.Number,
+      cacheCreationTokens: Schema.Number,
+      cacheReadTokens: Schema.Number,
+      inputTokens: Schema.Number,
+      outputTokens: Schema.Number,
+      spendUsd: Schema.Number,
+      totalTokens: Schema.Number,
+    }),
+  }),
   "me.me": Schema.Struct({ user: ReleasedAuthUser }),
+  // `recap` (0.1.3+).
+  "profiles.daily": Schema.Struct({
+    days: Schema.Array(
+      Schema.Struct({
+        date: Schema.String,
+        key: Schema.String,
+        outputTokens: Schema.Number,
+        source: Schema.String,
+        spendUsd: Schema.Number,
+        totalTokens: Schema.Number,
+      }),
+    ),
+    range: ReleasedDateRange,
+  }),
+  // `stats`; 0.1.2 does not read `githubLogin`, 0.1.3 requires it.
+  "profiles.get": Schema.Struct({
+    stats: Schema.Struct({
+      activeDays: Schema.Number,
+      avgSpendPerActiveDay: Schema.Number,
+      currentStreakDays: Schema.Number,
+      deviceCount: Schema.Number,
+      firstDate: Schema.NullOr(Schema.String),
+      lastDate: Schema.NullOr(Schema.String),
+      leaderboardRank: Schema.NullOr(Schema.Number),
+      longestStreakDays: Schema.Number,
+      peakDay: Schema.NullOr(Schema.Struct({ date: Schema.String, spendUsd: Schema.Number })),
+      sessionCount: Schema.Number,
+      sources: Schema.Array(Schema.String),
+      spendUsd: Schema.Number,
+      topModel: Schema.NullOr(Schema.Struct({ model: Schema.String, spendUsd: Schema.Number })),
+      totalTokens: Schema.Number,
+    }),
+    user: Schema.Struct({
+      avatarUrl: Schema.NullOr(Schema.String),
+      githubLogin: Schema.NullOr(Schema.String),
+      login: Schema.String,
+      name: Schema.NullOr(Schema.String),
+    }),
+  }),
   "usage.checkIn": Schema.Struct({ checkedInAt: Schema.String }),
   "usage.ingest": ReleasedSyncUsageResponse,
   "usage.logout": Schema.Struct({ ok: Schema.Boolean }),
@@ -164,6 +235,67 @@ const usageRepository = {
   upsertChunk: vi.fn(() => Effect.void),
   upsertRawReports: vi.fn(() => Effect.void),
   upsertSourceStats: vi.fn(() => Effect.void),
+};
+
+const profileRange = { firstDate: "2026-01-01", lastDate: "2026-06-22" };
+
+/** The profile reads, with every nullable field set so its type is checked too. */
+const profileReads = {
+  getDaily: vi.fn<ProfilesService["Service"]["getDaily"]>(() =>
+    Effect.succeed({
+      days: [
+        {
+          date: "2026-06-10",
+          key: "claude-opus-5",
+          outputTokens: 10,
+          source: "claude",
+          spendUsd: 1.5,
+          totalTokens: 100,
+        },
+      ],
+      range: profileRange,
+    }),
+  ),
+  getProfile: vi.fn<ProfilesService["Service"]["getProfile"]>(() =>
+    Effect.succeed({
+      stats: {
+        activeDays: 1,
+        avgSpendPerActiveDay: 1.5,
+        currentStreakDays: 0,
+        deviceCount: 1,
+        firstDate: "2026-06-10",
+        lastDate: "2026-06-10",
+        leaderboardRank: 1,
+        longestStreakDays: 1,
+        peakDay: { date: "2026-06-10", spendUsd: 1.5 },
+        sessionCount: 1,
+        sources: ["claude"],
+        spendUsd: 1.5,
+        topModel: { model: "claude-opus-5", spendUsd: 1.5 },
+        totalTokens: 100,
+      },
+      user: { avatarUrl: null, githubLogin: "alex", login: "alex", name: null },
+    }),
+  ),
+  getProfileInsights: vi.fn<InsightsService["Service"]["getProfileInsights"]>(() =>
+    Effect.succeed({
+      agents: [{ activeDays: 1, source: "claude", spendUsd: 1.5, totalTokens: 100 }],
+      longestStreakDays: 1,
+      peakDay: { date: "2026-06-10", spendUsd: 1.5 },
+      range: profileRange,
+      spendRank: 1,
+      topModel: { model: "claude-opus-5", spendUsd: 1.5, totalTokens: 100 },
+      totals: {
+        activeDays: 1,
+        cacheCreationTokens: 10,
+        cacheReadTokens: 60,
+        inputTokens: 20,
+        outputTokens: 10,
+        spendUsd: 1.5,
+        totalTokens: 100,
+      },
+    }),
+  ),
 };
 
 /** The daily GitHub login check CLI usage requests trigger. */
@@ -245,11 +377,15 @@ beforeAll(async () => {
     Context.add(AppConfig, config),
     Context.add(AuthService, auth),
     Context.add(CliLoginService, cliLogin),
-    Context.add(InsightsService, unused<InsightsService["Service"]>()),
+    Context.add(InsightsService, { getProfileInsights: profileReads.getProfileInsights }),
     Context.add(BoardService, unused<BoardService["Service"]>()),
     Context.add(LeaderboardService, unused<LeaderboardService["Service"]>()),
     Context.add(OAuthProviders, unused<OAuthProviders["Service"]>()),
-    Context.add(ProfilesService, unused<ProfilesService["Service"]>()),
+    Context.add(ProfilesService, {
+      ...unused<ProfilesService["Service"]>(),
+      getDaily: profileReads.getDaily,
+      getProfile: profileReads.getProfile,
+    }),
     Context.add(RateLimiter, { limit: (_rule, key) => Effect.succeed(key !== LIMITED_IP) }),
     Context.add(StatsService, unused<StatsService["Service"]>()),
     Context.add(TokensService, tokens),
@@ -286,7 +422,7 @@ afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)));
 
 function send(fixture: CliRequestFixture, body: unknown = fixture.body) {
   return handle(
-    new Request(`https://api.maxxing.nrght.eu${fixture.path}`, {
+    new Request(`https://api.maxxing.nrght.eu${fixture.url ?? fixture.path}`, {
       body: body === undefined ? null : JSON.stringify(body),
       headers: {
         authorization: "Bearer tmx_fixture",
@@ -311,7 +447,10 @@ describe("recorded CLI requests", () => {
     ).toEqual([
       "cliLogin.poll",
       "cliLogin.start",
+      "insights.profile",
       "me.me",
+      "profiles.daily",
+      "profiles.get",
       "usage.checkIn",
       "usage.ingest",
       "usage.logout",
@@ -364,6 +503,36 @@ describe("recorded CLI requests", () => {
       expect(response.status).toBe(400);
     },
   );
+});
+
+describe("profile reads with a CLI token", () => {
+  it.each([
+    ["current/profiles.get.json", profileReads.getProfile],
+    ["current/profiles.daily.json", profileReads.getDaily],
+    ["current/insights.profile.json", profileReads.getProfileInsights],
+  ])("%s is read as the token's owner, or publicly when the lookup fails", async (file, read) => {
+    const { fixture } = fixtures.find((entry) => entry.file === file)!;
+    read.mockClear();
+    const owner = await send(fixture);
+    const degraded = await handle(
+      new Request(`https://api.maxxing.nrght.eu${fixture.url}`, {
+        headers: { authorization: "Bearer tmx_store_down" },
+      }),
+    );
+
+    expect([owner.status, degraded.status]).toEqual([200, 200]);
+    // The viewer is the last argument: owners still see a hidden profile.
+    expect(read.mock.calls.map((call) => [call.at(0), call.at(-1)])).toEqual([
+      ["alex", user.id],
+      ["alex", null],
+    ]);
+    expect(logs.entries).toEqual([
+      expect.objectContaining({
+        level: "Warn",
+        message: "viewer lookup failed; serving the anonymous view",
+      }),
+    ]);
+  });
 });
 
 describe("GitHub login follow on CLI activity", () => {
@@ -495,27 +664,26 @@ describe("request-level errors", () => {
     },
   );
 
-  // cliLogin.* runs before the CLI has a token.
-  it.each(fixtures.filter(({ fixture }) => !fixture.endpoint.startsWith("cliLogin.")))(
-    "$file with a failing token lookup is 503 ServiceUnavailable, not 401",
-    async ({ fixture }) => {
-      const response = await handle(
-        new Request(`https://api.maxxing.nrght.eu${fixture.path}`, {
-          body: fixture.body === undefined ? null : JSON.stringify(fixture.body),
-          headers: {
-            authorization: "Bearer tmx_store_down",
-            ...(fixture.body === undefined ? {} : { "content-type": "application/json" }),
-          },
-          method: fixture.method,
-        }),
-      );
+  // cliLogin.* runs before the CLI has a token, and the profile reads are public.
+  it.each(
+    fixtures.filter(({ fixture }) => !/^(?:cliLogin|insights|profiles)\./.test(fixture.endpoint)),
+  )("$file with a failing token lookup is 503 ServiceUnavailable, not 401", async ({ fixture }) => {
+    const response = await handle(
+      new Request(`https://api.maxxing.nrght.eu${fixture.path}`, {
+        body: fixture.body === undefined ? null : JSON.stringify(fixture.body),
+        headers: {
+          authorization: "Bearer tmx_store_down",
+          ...(fixture.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        method: fixture.method,
+      }),
+    );
 
-      await expectUnbranchedError(response, 503, "ServiceUnavailable");
-      expect(logs.entries).toEqual([
-        expect.objectContaining({ level: "Error", message: "credential lookup failed" }),
-      ]);
-    },
-  );
+    await expectUnbranchedError(response, 503, "ServiceUnavailable");
+    expect(logs.entries).toEqual([
+      expect.objectContaining({ level: "Error", message: "credential lookup failed" }),
+    ]);
+  });
 
   // Released CLIs predate the login rate limit; a 429 must fail their login
   // generically (as a network error would), never as a tag they act on.

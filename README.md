@@ -105,6 +105,8 @@ nightmaxxing service doctor               # Check auth, scheduler, locks, and lo
 
 nightmaxxing whoami                        # Show the signed-in account
 nightmaxxing stats                         # Your totals, streak, rank and this month
+nightmaxxing recap                         # Your year as ASCII art, in the terminal
+nightmaxxing 2026                          # The same for a given year
 nightmaxxing upgrade                       # Upgrade the CLI and refresh the service
 nightmaxxing logout                        # Revoke this device's CLI token
 ```

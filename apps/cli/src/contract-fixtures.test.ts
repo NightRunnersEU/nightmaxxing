@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -7,7 +8,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { CcusageSource } from "./ccusage/sources";
 import { browserLoginEffect } from "./commands/login";
+import { recapEffect } from "./commands/recap";
 import { writeServiceCheckIn } from "./commands/service";
+import { statsEffect } from "./commands/stats";
 import { syncProgram, type SyncAuth } from "./commands/sync";
 import {
   ApiClientService,
@@ -41,10 +44,51 @@ interface CapturedRequest {
   body?: unknown;
   method: string;
   path: string;
+  /** Path and query, as sent. */
+  url: string;
 }
+
+const range = { firstDate: "2026-01-01", lastDate: "2026-12-26" };
 
 const cannedResponses: Record<string, unknown> = {
   "GET /me": { user },
+  "GET /profiles/alex": {
+    stats: {
+      activeDays: 1,
+      avgSpendPerActiveDay: 1,
+      currentStreakDays: 1,
+      deviceCount: 1,
+      firstDate: "2026-06-10",
+      lastDate: "2026-06-10",
+      leaderboardRank: null,
+      longestStreakDays: 1,
+      peakDay: null,
+      sessionCount: 1,
+      sources: ["claude"],
+      spendUsd: 1,
+      topModel: null,
+      totalTokens: 1,
+    },
+    user: { avatarUrl: user.avatarUrl, githubLogin: "alex", login: "alex", name: "Alex" },
+  },
+  "GET /profiles/alex/daily": { days: [], range },
+  "GET /profiles/alex/insights": {
+    agents: [],
+    longestStreakDays: 0,
+    peakDay: null,
+    range,
+    spendRank: null,
+    topModel: null,
+    totals: {
+      activeDays: 0,
+      cacheCreationTokens: 0,
+      cacheReadTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      spendUsd: 0,
+      totalTokens: 0,
+    },
+  },
   "POST /cli/login/poll": { status: "complete", token: "tmx_fixture", user },
   "POST /cli/login/start": {
     code: "ABCD-1234",
@@ -70,6 +114,7 @@ async function makeCapturingClient() {
       captured.push({
         method: request.method,
         path: url.pathname,
+        url: `${url.pathname}${url.search}`,
         ...(body === undefined ? {} : { body }),
       });
       const response = cannedResponses[`${request.method} ${url.pathname}`];
@@ -114,14 +159,20 @@ function normalizeDevice(value: unknown): unknown {
   return normalized;
 }
 
-function fixtureFor(endpoint: string, request: CapturedRequest | undefined): string {
+/** `route` is the endpoint's path template, for requests whose own path differs from it. */
+function fixtureFor(
+  endpoint: string,
+  request: CapturedRequest | undefined,
+  route?: string,
+): string {
   expect(request).toBeDefined();
-  const { body, method, path } = request!;
+  const { body, method, path, url } = request!;
   const fixture = {
     cli: "current",
     endpoint,
     method,
-    path,
+    path: route ?? path,
+    ...(route === undefined ? {} : { url }),
     ...(body === undefined ? {} : { body: normalizeDevice(body) }),
   };
 
@@ -339,5 +390,37 @@ describe("CLI request fixtures", () => {
     await expect(fixtureFor("usage.logout", captured[1])).toMatchFileSnapshot(
       `${FIXTURE_DIR}/usage.logout.json`,
     );
+  });
+
+  it("captures the profile reads behind stats and recap", async () => {
+    const { captured, client } = await makeCapturingClient();
+    const signedIn = Layer.mergeAll(
+      makeServicesLayer(client),
+      Layer.succeed(ConfigService)({
+        clearToken: () => Effect.die("not called"),
+        ensureDeviceId: () => Effect.die("not called"),
+        hasEnvToken: () => Effect.succeed(false),
+        readConfig: () => Effect.succeed({ ...fixtureConfig, token: "tmx_fixture" }),
+        writeToken: () => Effect.die("not called"),
+      }),
+      NodeServices.layer,
+    );
+    const now = () => new Date(2026, 5, 21, 12);
+
+    await Effect.runPromise(statsEffect({ json: true, now }).pipe(Effect.provide(signedIn)));
+    await Effect.runPromise(
+      recapEffect({ json: true, now, still: false }).pipe(Effect.provide(signedIn)),
+    );
+
+    const sent = (path: string) => captured.find((request) => request.path === path);
+    await expect(
+      fixtureFor("profiles.get", sent("/profiles/alex"), "/profiles/:login"),
+    ).toMatchFileSnapshot(`${FIXTURE_DIR}/profiles.get.json`);
+    await expect(
+      fixtureFor("profiles.daily", sent("/profiles/alex/daily"), "/profiles/:login/daily"),
+    ).toMatchFileSnapshot(`${FIXTURE_DIR}/profiles.daily.json`);
+    await expect(
+      fixtureFor("insights.profile", sent("/profiles/alex/insights"), "/profiles/:login/insights"),
+    ).toMatchFileSnapshot(`${FIXTURE_DIR}/insights.profile.json`);
   });
 });

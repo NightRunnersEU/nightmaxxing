@@ -5,6 +5,7 @@ import { verboseGlobalFlag } from "../errors";
 import { bootstrapCommand } from "./bootstrap";
 import { loginCommand } from "./login";
 import { logoutCommand } from "./logout";
+import { recapCommand } from "./recap";
 import { serviceCommand } from "./service";
 import { statsCommand } from "./stats";
 import { syncCommand } from "./sync";
@@ -20,6 +21,7 @@ const nightmaxxingCommand = Command.make("nightmaxxing").pipe(
     logoutCommand,
     whoamiCommand,
     statsCommand,
+    recapCommand,
     syncCommand,
     upgradeCommand,
     serviceCommand,
