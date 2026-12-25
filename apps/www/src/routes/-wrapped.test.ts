@@ -51,7 +51,6 @@ describe("Wrapped page loader", () => {
     const daily = requested.find((url) => url.pathname === "/profiles/alice/daily");
     expect(Object.fromEntries(daily?.searchParams ?? [])).toEqual({
       groupBy: "sourceModel",
-      includeRank: "true",
       since: "2026-01-01",
       until: "2026-12-31",
     });

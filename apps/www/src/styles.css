@@ -2,7 +2,7 @@
 @import "@fontsource/geist-sans/500.css";
 @import "@fontsource/geist-sans/600.css";
 @import "@fontsource/geist-mono";
-@import "@fontsource/geist-mono/600.css";
+@import "@fontsource/geist-mono/latin-600.css";
 @import "tailwindcss";
 
 :root {
@@ -1084,6 +1084,12 @@ body {
   content: "> ";
   color: var(--muted-foreground);
 }
+/* Logins can be 39 characters without a break. */
+.wr-dark .tm-story-line,
+.wr-dark .tm-story-detail,
+.wr-page p {
+  overflow-wrap: anywhere;
+}
 .wr-dark .tm-story-line {
   font-size: clamp(23px, 7.2cqw, 42px);
   letter-spacing: -0.05em;
@@ -1114,6 +1120,9 @@ body {
   gap: 12px;
   margin-top: 22px;
   font-size: clamp(18px, 5.4cqw, 28px);
+}
+.wr-intro-who > strong {
+  min-width: 0;
 }
 .wr-intro-who > img,
 .wr-intro-who > svg {
@@ -1223,6 +1232,10 @@ body {
   border: none;
   box-shadow: none;
 }
+/* The picture can't grow, so headlines leave room for the rows below them. */
+.wr-export .tm-story-line {
+  font-size: 26px;
+}
 .wr-export .tm-card {
   inset: 0 0 56px;
   padding: 24px;
@@ -1314,8 +1327,7 @@ body {
 .wr-btn[data-primary="true"]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 86%, #fff);
 }
-.wr-btn[aria-pressed="true"],
-.wr-btn[aria-checked="true"] {
+.wr-btn[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -1327,7 +1339,7 @@ body {
   margin-left: 0.3em;
   vertical-align: -0.18em;
   background: var(--accent);
-  animation: wr-blink 1.1s steps(1) infinite;
+  animation: wr-blink 1.1s steps(1) 4;
 }
 @keyframes wr-blink {
   50% {

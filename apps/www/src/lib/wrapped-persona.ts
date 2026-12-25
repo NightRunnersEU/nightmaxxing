@@ -68,6 +68,8 @@ const VENDOR_PREFIXES: readonly (readonly [prefix: string, vendor: string])[] = 
   ["glm", "zai"],
   ["devstral", "mistral"],
   ["codestral", "mistral"],
+  ["qwen", "alibaba"],
+  ["qwq", "alibaba"],
 ];
 
 /** Who makes a model, so upgrading Claude to a newer Claude is not "hopping". */
@@ -75,16 +77,20 @@ function modelVendor(model: string): string {
   const key = modelColorKey(model);
   const known = VENDOR_PREFIXES.find(([prefix]) => key.startsWith(prefix));
 
-  return known?.[1] ?? key.split(/[-/:. ]/, 1)[0] ?? key;
+  if (known !== undefined) {
+    return known[1];
+  }
+  // "llama3.1-70b" and "llama4-scout" are the same lab: the letters before the generation.
+  return /^[a-z]+/i.exec(key)?.[0] ?? key;
 }
 
-/** The share (0-1) of tokens used on Saturdays and Sundays. */
-function weekendShare(summary: RecapSummary): number {
+/** The share (0-1) of tokens used on Saturdays and Sundays; null without tokens. */
+function weekendShare(summary: RecapSummary): number | null {
   const weekend = summary.dailySeries
     .filter((day) => weekdayMondayFirst(day.date) >= 5)
     .reduce((sum, day) => sum + day.totalTokens, 0);
 
-  return summary.totalTokens === 0 ? 0 : weekend / summary.totalTokens;
+  return summary.totalTokens === 0 ? null : weekend / summary.totalTokens;
 }
 
 /** Times the month's leading model moved to another vendor. */
@@ -120,7 +126,7 @@ function personaTraits(summary: RecapSummary): PersonaTrait[] {
       value: longestStreakDays,
     },
     {
-      detail: `did ${percent(weekend)} of the year’s tokens on weekends.`,
+      detail: `did ${percent(weekend ?? 0)} of the year’s tokens on weekends.`,
       id: "weekender",
       max: 1,
       threshold: 0.4,
@@ -159,13 +165,16 @@ function personaTraits(summary: RecapSummary): PersonaTrait[] {
       id: "nineToFiver",
       max: 1.1,
       threshold: 0.9,
-      value: activeDays >= 30 ? 1 - weekend : null,
+      value: activeDays >= 30 && weekend !== null ? 1 - weekend : null,
     },
   ];
 }
 
-/** The most distinctive trait of a year; "The Builder" when none stands out. */
-function wrappedPersona(summary: RecapSummary): Persona {
+/**
+ * The most distinctive trait of a year; "The Builder" when none stands out.
+ * `open` is whether the year is still running, which decides the tense.
+ */
+function wrappedPersona(summary: RecapSummary, open: boolean): Persona {
   let best: { score: number; trait: PersonaTrait } | null = null;
   for (const trait of summary.activeDays < MIN_ACTIVE_DAYS ? [] : personaTraits(summary)) {
     if (trait.value === null || trait.value < trait.threshold) {
@@ -178,11 +187,12 @@ function wrappedPersona(summary: RecapSummary): Persona {
   }
   if (best === null) {
     const { activeDays } = summary;
+    const days = `${activeDays} active ${activeDays === 1 ? "day" : "days"}`;
     return {
       ...PERSONAS.builder,
       detail:
         activeDays < MIN_ACTIVE_DAYS
-          ? `is just getting started, with ${activeDays} active ${activeDays === 1 ? "day" : "days"}.`
+          ? `${open ? "is just getting started" : "got started"}, with ${days}.`
           : "mixed it up, with no single habit standing out.",
       id: "builder",
     };

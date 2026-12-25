@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { saveImage, snapshotSlide } from "./export-card";
+import { snapshotSlide } from "./export-card";
+import { saveImage } from "./save-image";
 
 it("exports the complete counter value without changing the live slide", () => {
   const stage = document.createElement("div");

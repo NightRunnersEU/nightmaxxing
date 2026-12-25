@@ -67,6 +67,8 @@ const Route = createFileRoute("/$user_/recap/$month")({
         { content: "summary_large_image", name: "twitter:card" },
         { content: image, name: "twitter:image" },
       ],
+      // Without usage there is nothing to find; kept out of search like empty profiles.
+      noindex: insights.totals.activeDays === 0,
       path: recapPath(login, month),
       title: recapTitle(login, month),
     });

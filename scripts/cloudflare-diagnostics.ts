@@ -8,7 +8,7 @@ const diagnosticFetch: typeof fetch = Object.assign(
     const response = await originalFetch(input, init);
     if (url.hostname === "api.cloudflare.com") {
       const path = url.pathname.replace(
-        /\/(accounts|zones|stores|secrets|namespaces|scripts)\/[^/]+/g,
+        /\/(accounts|zones|stores|secrets|namespaces|scripts|database|buckets|domains|dns_records|routes)\/[^/]+/g,
         "/$1/:id",
       );
       const method = init?.method ?? (input instanceof Request ? input.method : "GET");

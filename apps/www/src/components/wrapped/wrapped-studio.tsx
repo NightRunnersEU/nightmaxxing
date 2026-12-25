@@ -2,6 +2,7 @@ import { CaretLeft, CaretRight, Pause, Play } from "@phosphor-icons/react/ssr";
 import { useEffect, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/use-copy-to-clipboard";
+import { saveImage, savesThroughShareSheet } from "../recap/save-image";
 import {
   WRAPPED_FORMATS,
   wrappedDescription,
@@ -39,7 +40,9 @@ function WrappedStudio({
   const [playing, setPlaying] = useState(true);
   const [status, setStatus] = useState<"failed" | "idle" | "saving">("idle");
   const boxRef = useRef<HTMLDivElement>(null);
-  const prepared = useRef<{ file: File; key: string } | null>(null);
+  /** Drawn ahead of the tap, for exactly this card: whose it is matters as much as how it looks. */
+  const prepared = useRef<{ file: File; key: string; summary: WrappedSummary } | null>(null);
+  const [reducedMotion, setReducedMotion] = useState(false);
   const { copiedKey, copy } = useCopyToClipboard();
   const canHideSpend = summary.totalSpendUsd > 0;
   const key = `${format}-${scene}-${showSpend}`;
@@ -49,8 +52,9 @@ function WrappedStudio({
     scene === summary.persona.scene ? undefined : scene,
   );
 
-  // The wide card is unreadably small on a phone.
   useEffect(() => {
+    setReducedMotion(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+    // The wide card is unreadably small on a phone.
     if (globalThis.matchMedia?.("(max-width: 640px)").matches) {
       setFormat("post");
     }
@@ -59,16 +63,20 @@ function WrappedStudio({
   // iOS only opens its share sheet right after a tap, and drawing the picture
   // takes longer than that allows. There, have it ready before the tap.
   useEffect(() => {
+    prepared.current = null;
+    if (!savesThroughShareSheet()) {
+      return undefined;
+    }
     let live = true;
     const timer = window.setTimeout(async () => {
       const exporter = await import("../recap/export-card");
       const card = boxRef.current?.querySelector<HTMLElement>("[data-card-format]");
-      if (!live || !card || !exporter.savesThroughShareSheet()) {
+      if (!live || !card) {
         return;
       }
       const file = await exporter.renderCard(card, summary).catch(() => null);
       if (live && file !== null) {
-        prepared.current = { file, key };
+        prepared.current = { file, key, summary };
       }
     }, PREPARE_DELAY_MS);
 
@@ -85,14 +93,16 @@ function WrappedStudio({
     }
     setStatus("saving");
     try {
-      const exporter = await import("../recap/export-card");
-      const ready = prepared.current?.key === key ? prepared.current.file : null;
-      const file = ready ?? (await exporter.renderCard(card, summary));
+      const ready = prepared.current;
+      const file =
+        ready !== null && ready.key === key && ready.summary === summary
+          ? ready.file
+          : await (await import("../recap/export-card")).renderCard(card, summary);
       if (file === null) {
         setStatus("failed");
         return;
       }
-      await exporter.saveImage(file);
+      await saveImage(file);
       setStatus("idle");
     } catch {
       setStatus("failed");
@@ -107,7 +117,7 @@ function WrappedStudio({
     }
     // Rejects when the sheet is dismissed; there is nothing to report.
     await navigator
-      .share({ text: wrappedDescription(summary), title: wrappedTitle(summary), url })
+      .share({ text: wrappedDescription(summary, showSpend), title: wrappedTitle(summary), url })
       .catch(() => undefined);
   };
 
@@ -148,29 +158,31 @@ function WrappedStudio({
         >
           <CaretRight aria-hidden="true" className="size-4" weight="bold" />
         </button>
-        <button
-          aria-label={playing ? "Pause animation" : "Play animation"}
-          className="p-2 text-muted-foreground hover:text-foreground"
-          onClick={() => setPlaying((on) => !on)}
-          type="button"
-        >
-          {playing ? (
-            <Pause aria-hidden="true" className="size-4" weight="fill" />
-          ) : (
-            <Play aria-hidden="true" className="size-4" weight="fill" />
-          )}
-        </button>
+        {/* With reduced motion the scene is already still. */}
+        {reducedMotion ? null : (
+          <button
+            aria-label={playing ? "Pause animation" : "Play animation"}
+            className="p-2 text-muted-foreground hover:text-foreground"
+            onClick={() => setPlaying((on) => !on)}
+            type="button"
+          >
+            {playing ? (
+              <Pause aria-hidden="true" className="size-4" weight="fill" />
+            ) : (
+              <Play aria-hidden="true" className="size-4" weight="fill" />
+            )}
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <div aria-label="Card size" className="flex gap-2" role="radiogroup">
+        <div aria-label="Card size" className="flex gap-2" role="group">
           {FORMATS.map((id) => (
             <button
-              aria-checked={format === id}
+              aria-pressed={format === id}
               className="wr-btn"
               key={id}
               onClick={() => setFormat(id)}
-              role="radio"
               type="button"
             >
               {WRAPPED_FORMATS[id].label}

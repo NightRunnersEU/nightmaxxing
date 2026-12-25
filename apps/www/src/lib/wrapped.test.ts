@@ -8,6 +8,7 @@ import {
   isWrappedOpen,
   isWrappedSeason,
   parseWrappedYear,
+  wholePercent,
   wrappedDescription,
   wrappedMetrics,
   wrappedOgImageUrl,
@@ -37,15 +38,13 @@ function days(first: string, count: number, make: (date: string, index: number) 
   return Array.from({ length: count }, (_, index) => make(addDays(first, index), index)).flat();
 }
 
-function insights(
-  totals: Partial<ProfileInsightsResponse["totals"]> = {},
-): ProfileInsightsResponse {
+function insights(spendRank: number | null = null): ProfileInsightsResponse {
   return {
     agents: [],
     longestStreakDays: 0,
     peakDay: null,
     range: { firstDate: "2026-01-01", lastDate: "2026-12-26" },
-    spendRank: null,
+    spendRank,
     topModel: null,
     totals: {
       activeDays: 0,
@@ -55,20 +54,18 @@ function insights(
       outputTokens: 5,
       spendUsd: 0,
       totalTokens: 0,
-      ...totals,
     },
   };
 }
 
-function summarize(rows: Row[], leaderboardRank: number | null = 1, now = NOW, year = 2026) {
+function summarize(rows: Row[], spendRank: number | null = 1, now = NOW, year = 2026) {
   return buildWrappedSummary({
     daily: {
       days: rows,
-      leaderboardRank,
       range: { firstDate: `${year}-01-01`, lastDate: `${year}-12-31` },
     },
     identity: { avatarUrl: null, login: "alex" },
-    insights: insights(),
+    insights: insights(spendRank),
     now,
     year,
   });
@@ -175,7 +172,9 @@ describe("Wrapped persona", () => {
     expect(modelVendor("claude-opus-5-5")).toBe("anthropic");
     expect(modelVendor("gpt-5.3-codex")).toBe("openai");
     expect(modelVendor("gemini-3-pro")).toBe("google");
-    expect(modelVendor("qwen3-coder")).toBe("qwen3");
+    // Generations of one lab, attached to the name or not, are not other labs.
+    expect(modelVendor("qwen2.5-coder")).toBe(modelVendor("qwen3-coder"));
+    expect(modelVendor("llama3.1-70b")).toBe(modelVendor("llama4-scout"));
   });
 
   it("needs enough days before anything stands out, and says so", () => {
@@ -227,7 +226,56 @@ describe("Wrapped persona", () => {
   });
 });
 
+describe("Wrapped with odd data", () => {
+  it("never lets a month without tokens lead by tokens", () => {
+    const summary = summarize([
+      row("2026-01-10"),
+      row("2026-02-10", { key: "cursor-auto", outputTokens: 0, spendUsd: 3, totalTokens: 0 }),
+      row("2026-03-10"),
+    ]);
+
+    expect(summary.topModelChanges).toBe(0);
+    expect(summary.modelRuns.map((run) => run.model)).not.toContain("cursor-auto");
+  });
+
+  it("makes no claims about tokens in a year that has only costs", () => {
+    const summary = summarize(
+      days("2026-02-01", 40, (date) => [row(date, { outputTokens: 0, totalTokens: 0 })]),
+    );
+
+    expect(summary.halfwayDate).toBeNull();
+    expect(["weekender", "nineToFiver", "loyalist"]).not.toContain(summary.persona.id);
+  });
+
+  it("speaks of a closed year in the past tense", () => {
+    const rows = [row("2024-12-29"), row("2024-12-30")];
+
+    expect(summarize(rows, 1, NOW, 2024).persona.detail).toBe("got started, with 2 active days.");
+  });
+
+  it("never rounds a share to nothing or to everything", () => {
+    expect([0, 0.3, 1, 42.4, 99, 99.97, 100].map(wholePercent)).toEqual([
+      "0%",
+      "<1%",
+      "1%",
+      "42%",
+      "99%",
+      ">99%",
+      "100%",
+    ]);
+  });
+});
+
 describe("Wrapped sharing", () => {
+  it("leaves the amount out of the shared text when spend is hidden", () => {
+    const summary = summarize([row("2026-06-01", { spendUsd: 9001 })]);
+
+    expect(wrappedDescription(summary)).toContain("$9,001");
+    expect(wrappedDescription(summary, false)).toBe(
+      "alex used 100 tokens in 2026 so far: 1 active day.",
+    );
+  });
+
   it("keeps four figures on the card with and without spend", () => {
     const summary = summarize([row("2026-06-01")]);
 
@@ -244,16 +292,33 @@ describe("Wrapped sharing", () => {
     expect(wrappedMetrics(summarize([row("2026-06-01", { spendUsd: 0 })]))).toEqual(hidden);
   });
 
-  it("versions the preview image by what it shows", () => {
-    const base = summarize([row("2026-06-01"), row("2026-07-01")]);
-    const same = summarize([row("2026-06-01"), row("2026-07-01")]);
-    const moved = summarize([row("2026-06-01"), row("2026-07-02")]);
+  it("versions the preview image by exactly what the card prints", () => {
+    const version = (rows: Row[]) => wrappedOgVersion(summarize(rows));
+    const big = row("2026-06-01", { spendUsd: 90, totalTokens: 9_000_000_000 });
+    const other = (overrides: Partial<Row>) =>
+      row("2026-06-02", { key: "gpt-5.3-codex", source: "codex", ...overrides });
+    const base = version([big, other({ totalTokens: 145_300_000 })]);
 
-    expect(wrappedOgVersion(base)).toMatch(/^wrapped-2026-[0-9a-f]{8}-s\d+$/);
-    expect(wrappedOgVersion(same)).toBe(wrappedOgVersion(base));
-    expect(wrappedOgVersion(moved)).not.toBe(wrappedOgVersion(base));
-    expect(wrappedOgImageUrl(base, "https://example.com")).toBe(
-      `https://example.com/og/wrapped/alex/2026.png?v=${wrappedOgVersion(base)}`,
+    expect(base).toMatch(/^wrapped-2026-[0-9a-f]{8}-s\d+$/);
+    expect(version([big, other({ totalTokens: 145_300_000 })])).toBe(base);
+    // Too small a change to print.
+    expect(version([big, other({ totalTokens: 145_300_001 })])).toBe(base);
+    // A model's own count, though the total still reads the same.
+    expect(version([big, other({ totalTokens: 145_900_000 })])).not.toBe(base);
+    // An agent's "1%" turning into "<1%".
+    const agent = (totalTokens: number) => version([big, other({ key: big.key, totalTokens })]);
+    expect(agent(120_000_000)).not.toBe(agent(60_000_000));
+    // Unpriced models print token shares.
+    const free = (totalTokens: number) =>
+      version([{ ...big, spendUsd: 0 }, other({ spendUsd: 0, totalTokens })]);
+    expect(free(145_300_000)).not.toBe(free(175_300_000));
+    // The card shows no avatar, so a new one needs no new picture.
+    const summary = summarize([big]);
+    expect(wrappedOgVersion({ ...summary, avatarUrl: "https://example.com/a.png" })).toBe(
+      wrappedOgVersion(summary),
+    );
+    expect(wrappedOgImageUrl(summary, "https://example.com")).toBe(
+      `https://example.com/og/wrapped/alex/2026.png?v=${wrappedOgVersion(summary)}`,
     );
   });
 

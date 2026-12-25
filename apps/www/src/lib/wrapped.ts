@@ -91,14 +91,20 @@ function buildWrappedSummary({
   now,
   year,
 }: {
-  /** The year's rows by agent and model, with the spend rank. */
+  /** The year's rows by agent and model. */
   daily: ProfileDailyResponse;
   identity: ProfileIdentityResponse;
   insights: ProfileInsightsResponse;
   now: Date;
   year: number;
 }): WrappedSummary {
-  const recap = buildRecapSummary(identity, daily, year);
+  // The insights rank is over the same year, so the daily read need not repeat it.
+  const recap = buildRecapSummary(
+    identity,
+    { ...daily, leaderboardRank: insights.spendRank },
+    year,
+  );
+  const open = isWrappedOpen(year, now);
   const { cacheCreationTokens, cacheReadTokens, inputTokens, outputTokens } = insights.totals;
   const promptTokens = inputTokens + cacheCreationTokens + cacheReadTokens;
   const rank = recap.totalSpendUsd > 0 ? recap.leaderboardRank : null;
@@ -107,8 +113,8 @@ function buildWrappedSummary({
     ...recap,
     cacheHitRate: promptTokens === 0 ? null : percentOf(cacheReadTokens, promptTokens),
     firstDate: recap.dailySeries[0]?.date ?? null,
-    open: isWrappedOpen(year, now),
-    persona: wrappedPersona(recap),
+    open,
+    persona: wrappedPersona(recap, open),
     rank: rank !== null && rank <= LOWEST_SHOWN_RANK ? rank : null,
     tokenKinds: {
       cacheRead: cacheReadTokens,
@@ -136,14 +142,17 @@ function wrappedTitle(summary: Pick<WrappedSummary, "login" | "year">): string {
   return `${summary.login}'s ${summary.year} Wrapped`;
 }
 
-/** The page's description, and the text shared alongside a card. */
-function wrappedDescription(summary: WrappedSummary): string {
+/** The page's description, and (without spend, when hidden) the text shared with its link. */
+function wrappedDescription(summary: WrappedSummary, showSpend = true): string {
   const { activeDays, login, open, totalSpendUsd, totalTokens, year } = summary;
   if (activeDays === 0) {
     return `No usage synced for ${login} in ${year}.`;
   }
   const days = `${formatInteger(activeDays)} active ${activeDays === 1 ? "day" : "days"}`;
-  const spend = totalSpendUsd > 0 ? ` and ${formatUsd(totalSpendUsd)} of API-equivalent spend` : "";
+  const spend =
+    showSpend && totalSpendUsd > 0
+      ? ` and ${formatUsd(totalSpendUsd)} of API-equivalent spend`
+      : "";
 
   return `${login} used ${formatTokens(totalTokens)} tokens in ${year}${open ? " so far" : ""}: ${days}${spend}.`;
 }
@@ -173,10 +182,43 @@ function wrappedMetrics(summary: WrappedSummary, wantsSpend = true): WrappedMetr
       : [
           {
             label: "Cache hit rate",
-            value: cacheHitRate === null ? "—" : formatPercent(cacheHitRate, 0),
+            value: cacheHitRate === null ? "—" : wholePercent(cacheHitRate),
           },
         ]),
   ];
+}
+
+/** A whole percentage that never rounds a real share away: "<1%", or ">99%" short of all. */
+function wholePercent(value: number): string {
+  if (value > 0 && value < 1) {
+    return "<1%";
+  }
+
+  return value > 99 && value < 100 ? ">99%" : formatPercent(value, 0);
+}
+
+interface WrappedTopModel {
+  model: string;
+  /** Percentage of spend, or of tokens when spend is hidden or zero. */
+  sharePct: number;
+  tokens: string;
+}
+
+/** The card's three models: by spend, or by tokens when spend is hidden or zero. */
+function wrappedTopModels(
+  summary: WrappedSummary,
+  showSpend = true,
+): { bySpend: boolean; models: WrappedTopModel[] } {
+  const bySpend = showSpend && summary.totalSpendUsd > 0;
+  const models = (bySpend ? summary.models : summary.modelsByTokens)
+    .slice(0, 3)
+    .map(({ model, sharePct, totalTokens }) => ({
+      model,
+      sharePct,
+      tokens: formatTokens(totalTokens),
+    }));
+
+  return { bySpend, models };
 }
 
 /** Heatmap level 0-4 of a day against the year's busiest one. */
@@ -184,21 +226,26 @@ function activityLevel(tokens: number, peak: number): number {
   return tokens <= 0 || peak <= 0 ? 0 : Math.max(1, Math.ceil(4 * Math.sqrt(tokens / peak)));
 }
 
-/** Everything visible on the wide card, coarsened to how it renders, plus a style version. */
+/**
+ * Everything visible on the wide card, as it prints it, plus a style version:
+ * the image is captured again exactly when it would look different.
+ */
 function wrappedOgVersion(summary: WrappedSummary): string {
   const peakDay = Math.max(0, ...summary.dailySeries.map((day) => day.totalTokens));
   const peakMonth = Math.max(1, ...summary.monthlyTokens);
   const fingerprint = ogFingerprint([
     String(WRAPPED_STYLE_VERSION),
     summary.login,
-    summary.avatarUrl ?? "",
     String(summary.open),
     summary.persona.id,
     ...wrappedMetrics(summary).map((metric) => metric.value),
     ...summary.dailySeries.map((day) => `${day.date}:${activityLevel(day.totalTokens, peakDay)}`),
     ...summary.monthlyTokens.map((tokens) => String(Math.round((tokens / peakMonth) * 40))),
-    ...summary.agents.slice(0, 4).map((agent) => `${agent.source}:${Math.round(agent.sharePct)}`),
-    ...summary.models.slice(0, 3).map((model) => `${model.model}:${model.sharePct.toFixed(1)}`),
+    formatTokens(peakMonth),
+    ...summary.agents.slice(0, 4).map((agent) => `${agent.source}:${wholePercent(agent.sharePct)}`),
+    ...wrappedTopModels(summary).models.map(
+      ({ model, sharePct, tokens }) => `${model}:${tokens}:${sharePct.toFixed(1)}`,
+    ),
   ]);
 
   return `wrapped-${summary.year}-${fingerprint}`;
@@ -220,6 +267,7 @@ export {
   isWrappedOpen,
   isWrappedSeason,
   parseWrappedYear,
+  wholePercent,
   WRAPPED_FORMATS,
   wrappedDescription,
   wrappedMetrics,
@@ -227,6 +275,7 @@ export {
   wrappedOgVersion,
   wrappedPath,
   wrappedTitle,
+  wrappedTopModels,
   wrappedUrl,
   yearBounds,
 };

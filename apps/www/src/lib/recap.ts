@@ -222,7 +222,10 @@ function buildRecapSummary(
       monthlyTokens[monthIdx] = monthlyTokens[monthIdx]! + row.totalTokens;
       monthlySpend[monthIdx] = monthlySpend[monthIdx]! + row.spendUsd;
       const counts = monthlyModels[monthIdx]!;
-      counts.set(row.key, (counts.get(row.key) ?? 0) + row.totalTokens);
+      // Months are led by tokens, so a row with only a cost can't lead one.
+      if (row.totalTokens > 0) {
+        counts.set(row.key, (counts.get(row.key) ?? 0) + row.totalTokens);
+      }
     }
 
     const modelEntry = byModel.get(row.key) ?? { spendUsd: 0, totalTokens: 0 };
@@ -312,10 +315,12 @@ function buildRecapSummary(
   ).length;
   let cumulative = 0;
   const halfwayDate =
-    dailySeries.find((day) => {
-      cumulative += day.totalTokens;
-      return cumulative >= totalTokens / 2;
-    })?.date ?? null;
+    totalTokens === 0
+      ? null
+      : (dailySeries.find((day) => {
+          cumulative += day.totalTokens;
+          return cumulative >= totalTokens / 2;
+        })?.date ?? null);
 
   return {
     activeDays: sortedDates.length,

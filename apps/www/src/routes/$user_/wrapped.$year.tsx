@@ -10,6 +10,7 @@ import {
 import * as Schema from "effect/Schema";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
+import noticesUrl from "../../../../../THIRD_PARTY_NOTICES.md?url&no-inline";
 import { RecapDialog } from "../../components/recap/recap-dialog";
 import { SCENE_IDS, type SceneId } from "../../components/wrapped/scene-ids";
 import { SCENES } from "../../components/wrapped/scenes";
@@ -57,6 +58,8 @@ const Route = createFileRoute("/$user_/wrapped/$year")({
   // The search is not a dependency: opening the story must not refetch.
   loader: ({ location, params }) => loadWrappedPage(params.user, params.year, location.search),
   staleTime: 60_000,
+  // Hovering a link preloads it; without this every hover would load it again.
+  preloadStaleTime: 60_000,
   head: ({ loaderData }) => (loaderData === undefined ? {} : wrappedHead(loaderData)),
   component: WrappedPage,
 });
@@ -171,7 +174,7 @@ function WrappedPage() {
             </p>
             <h1>
               <span className="sr-only">{wrappedTitle(summary)}</span>
-              <WrappedTitle className="block w-full max-w-md" />
+              <WrappedTitle className="block w-full max-w-md" decorative />
             </h1>
             <p className="wr-cursor mt-6 text-base text-foreground/80">
               <Link className="text-accent hover:underline" params={{ user: login }} to="/$user">
@@ -199,6 +202,8 @@ function WrappedPage() {
             </div>
           </section>
           <WrappedStudio
+            // Another person's Wrapped starts from the defaults.
+            key={`${login}-${year}`}
             onSceneChange={setScene}
             paused={search.play}
             scene={scene}
@@ -216,8 +221,12 @@ function WrappedPage() {
             target="_blank"
           >
             ascii.rest
+          </a>{" "}
+          (
+          <a className="underline hover:text-foreground" href={noticesUrl} target="_blank">
+            MIT license
           </a>
-          .
+          ).
         </p>
       </div>
       {mounted && search.play ? (

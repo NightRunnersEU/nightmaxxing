@@ -34,7 +34,7 @@ function RecapBanner({ login, onDismiss, year }: RecapBannerProps) {
         >
           <span className="shrink-0 text-accent">&gt;_ {year} Wrapped</span>
           <span className="truncate text-foreground/80 max-sm:hidden">
-            Your year in tokens is ready.
+            See your year in tokens.
           </span>
         </Link>
         <div className="flex shrink-0 items-center gap-2">

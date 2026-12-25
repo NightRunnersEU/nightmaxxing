@@ -21,7 +21,6 @@ const FIXTURE_DAILY: ProfileDailyResponse = {
     spendUsd: Number(spendUsd),
     totalTokens: Number(totalTokens),
   })),
-  leaderboardRank: 2,
   range: { firstDate: "2026-01-01", lastDate: "2026-12-26" },
 };
 

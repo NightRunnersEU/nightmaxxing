@@ -13,13 +13,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   formatInteger,
   formatMonthDay,
-  formatPercent,
   formatTokens,
   formatUsd,
   percentOf,
 } from "../../lib/format";
 import { getIdenticonGrid, MONTHS_LONG } from "../../lib/recap";
-import type { WrappedSummary } from "../../lib/wrapped";
+import { wholePercent, type WrappedSummary } from "../../lib/wrapped";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
 import { AsciiScene } from "../wrapped/ascii-scene";
 import type { SceneId } from "../wrapped/scene-ids";
@@ -29,6 +28,7 @@ import { WrappedTitle } from "../wrapped/wrapped-title";
 import { StreakCalendar, TokenCurve } from "./recap-charts";
 import { prefersReducedMotion, RecapHeader } from "./recap-chrome";
 import { RecapDailyChart } from "./recap-daily-chart";
+import { saveImage } from "./save-image";
 
 /**
  * The Wrapped story: upstream's Recap player (progress bars, tap, hold, keys,
@@ -292,6 +292,11 @@ function IntroCard({ playing, scene, summary }: SlideProps) {
 }
 
 function TotalCard({ playing, scene, summary }: SlideProps) {
+  // The curve spans the recorded days, not the calendar year.
+  const first = summary.dailySeries[0]?.date ?? "";
+  const last = summary.dailySeries.at(-1)?.date ?? "";
+  const showsCurve = first !== last && summary.totalTokens > 0;
+
   return (
     <Slide
       detail={
@@ -315,14 +320,17 @@ function TotalCard({ playing, scene, summary }: SlideProps) {
         </>
       }
     >
-      {summary.dailySeries.length < 2 ? undefined : (
+      {showsCurve ? (
         <In i={3} className="wr-panel p-4">
           <p className="wr-panel-title">
-            Running total <small>Jan – Dec</small>
+            Running total{" "}
+            <small>
+              {formatMonthDay(first)} – {formatMonthDay(last)}
+            </small>
           </p>
           <TokenCurve summary={summary} />
         </In>
-      )}
+      ) : undefined}
     </Slide>
   );
 }
@@ -744,8 +752,7 @@ function CacheCard({ playing, scene, summary }: SlideProps) {
       scene={scene}
       title={
         <>
-          <strong>{formatPercent(cacheHitRate, cacheHitRate > 99 ? 1 : 0)}</strong> of prompt tokens
-          came straight from cache.
+          <strong>{wholePercent(cacheHitRate)}</strong> of prompt tokens came straight from cache.
         </>
       }
     >
@@ -849,7 +856,12 @@ function RecapStory({ closing, dialogRef, onClose, scene: opening, summary }: Re
         case "models":
           return summary.modelCount > 1;
         case "peakMonth":
-          return summary.monthlyTokens.filter(Boolean).length > 1;
+          // The slide compares months of what it is led by.
+          return (
+            (summary.totalSpendUsd > 0 ? summary.monthlySpend : summary.monthlyTokens).filter(
+              Boolean,
+            ).length > 1
+          );
         case "persona":
           return summary.persona.id !== "builder";
         case "spend":
@@ -915,7 +927,7 @@ function RecapStory({ closing, dialogRef, onClose, scene: opening, summary }: Re
     setSaving(true);
     setSaveFailed(false);
     try {
-      const { renderSlide, saveImage } = await import("./export-card");
+      const { renderSlide } = await import("./export-card");
       const file = await renderSlide(slide, summary);
       if (slideRef.current !== slide) return;
       if (file) await saveImage(file);

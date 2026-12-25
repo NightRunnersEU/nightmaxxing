@@ -32,6 +32,9 @@ const stack = Stack(
         enabled: true,
       },
       env: {
+        // Not read by the site. Using the API's output makes the site deploy after the API
+        // (and its migrations), so new pages never call an API that doesn't know them yet.
+        API_WORKER: api.workerName,
         BROWSER: Cloudflare.Browser(),
         BUCKET: bucket,
       },

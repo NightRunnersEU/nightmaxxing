@@ -102,6 +102,19 @@ it("keeps to the slides one day of unpriced usage can fill", async () => {
   ).toEqual(["1. Intro", "2. Total tokens", "3. Cache", "4. Year in review"]);
 });
 
+it("labels the running total with the days it covers and compares months only when it can", async () => {
+  const [first, ...rest] = FIXTURE_DAILY.days;
+  const { dialog } = renderDialog(
+    // April is unpriced, so only August has spend to show.
+    wrappedFixture({ daily: { ...FIXTURE_DAILY, days: [{ ...first!, spendUsd: 0 }, ...rest] } }),
+  );
+  await waitForUpdate(() => expect(currentSlide(dialog)).toBe("intro"));
+  press(dialog, "ArrowRight");
+
+  expect(dialog.querySelector('[data-card="total"]')?.textContent).toContain("Apr 24 – Aug 11");
+  expect(dialog.querySelector('[aria-label$="Biggest month"]')).toBeNull();
+});
+
 it("closes from its button, after the exit animation", async () => {
   const { dialog, onClose } = renderDialog(wrappedFixture());
   await waitForUpdate(() => expect(currentSlide(dialog)).toBe("intro"));

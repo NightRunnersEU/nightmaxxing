@@ -6,7 +6,9 @@ import { MONTHS_LONG } from "../../lib/recap";
 import { SITE_NAME } from "../../lib/site";
 import {
   activityLevel,
+  wholePercent,
   wrappedMetrics,
+  wrappedTopModels,
   type WrappedFormat,
   type WrappedSummary,
 } from "../../lib/wrapped";
@@ -45,8 +47,7 @@ function WrappedCard({
   summary,
 }: WrappedCardProps) {
   const { login, open, persona, year } = summary;
-  const models = (showSpend ? summary.models : summary.modelsByTokens).slice(0, 3);
-  const ranksBySpend = showSpend && summary.totalSpendUsd > 0;
+  const { bySpend, models } = wrappedTopModels(summary, showSpend);
 
   return (
     <div className="wr-card-box">
@@ -89,7 +90,7 @@ function WrappedCard({
             <MonthLine height={format === "post" ? 62 : 84} summary={summary} />
           </CardPanel>
           <CardAgents summary={summary} />
-          <CardPanel note={ranksBySpend ? "Share of spend" : "Share of tokens"} title="Top models">
+          <CardPanel note={bySpend ? "Share of spend" : "Share of tokens"} title="Top models">
             <ol style={{ display: "grid", gap: "calc(11 * var(--u))" }}>
               {models.map((model, index) => (
                 <li className="wr-card-model" key={model.model}>
@@ -97,21 +98,15 @@ function WrappedCard({
                   <span className="truncate" title={model.model}>
                     {model.model}
                   </span>
-                  <strong style={{ fontWeight: 600 }}>{formatTokens(model.totalTokens)}</strong>
+                  <strong style={{ fontWeight: 600 }}>{model.tokens}</strong>
                   <span className="wr-card-label" style={{ minWidth: "4.2em", textAlign: "right" }}>
-                    {(ranksBySpend
-                      ? model.sharePct
-                      : tokenShare(model.totalTokens, summary)
-                    ).toFixed(1)}
-                    %
+                    {model.sharePct.toFixed(1)}%
                   </span>
                   <span
                     aria-hidden="true"
                     className="wr-blocks"
                     style={{
-                      background: `linear-gradient(90deg, var(--accent) ${
-                        ranksBySpend ? model.sharePct : tokenShare(model.totalTokens, summary)
-                      }%, var(--border) 0)`,
+                      background: `linear-gradient(90deg, var(--accent) ${model.sharePct}%, var(--border) 0)`,
                     }}
                   />
                 </li>
@@ -122,10 +117,6 @@ function WrappedCard({
       </article>
     </div>
   );
-}
-
-function tokenShare(tokens: number, summary: WrappedSummary): number {
-  return summary.totalTokens > 0 ? (100 * tokens) / summary.totalTokens : 0;
 }
 
 function CardPanel({
@@ -164,17 +155,12 @@ function CardAgents({ summary }: { summary: WrappedSummary }) {
           <span key={agent.source}>
             {Icon === undefined ? null : <Icon />}
             {agent.label}
-            <span className="wr-card-label">{shareLabel(agent.sharePct)}</span>
+            <span className="wr-card-label">{wholePercent(agent.sharePct)}</span>
           </span>
         );
       })}
     </p>
   );
-}
-
-/** A whole percentage; a small but real share never reads "0%". */
-function shareLabel(share: number): string {
-  return share > 0 && share < 1 ? "<1%" : `${Math.round(share)}%`;
 }
 
 /** The year as weeks of dots, busier days bigger and brighter. Days still to come stay blank. */

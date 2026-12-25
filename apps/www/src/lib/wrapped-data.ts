@@ -22,7 +22,7 @@ async function loadWrapped(login: string, year: number, now = new Date()): Promi
     runApi((client) =>
       client.profiles.daily({
         params: { login },
-        query: { groupBy: "sourceModel", includeRank: true, ...range },
+        query: { groupBy: "sourceModel", ...range },
       }),
     ),
     runApi((client) => client.insights.profile({ params: { login }, query: range })),
@@ -53,7 +53,7 @@ async function loadPublicWrapped(
   now = new Date(),
 ): Promise<WrappedSummary | null> {
   const range = yearBounds(year);
-  const daily = new URLSearchParams({ groupBy: "sourceModel", includeRank: "true", ...range });
+  const daily = new URLSearchParams({ groupBy: "sourceModel", ...range });
   const [identity, days, insights] = await Promise.all([
     fetchPublicProfile(login, "/identity", ProfileIdentityResponse),
     fetchPublicProfile(login, `/daily?${daily.toString()}`, ProfileDailyResponse),

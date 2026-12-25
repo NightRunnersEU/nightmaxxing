@@ -24,7 +24,8 @@ interface WrappedOgRouteDeps extends OgImageDeps {
 }
 
 const defaultDeps: WrappedOgRouteDeps = {
-  captureScreenshot: captureOgCardScreenshot,
+  // The scene is a separate file: a picture taken before it arrives would be kept for good.
+  captureScreenshot: (browser, url) => captureOgCardScreenshot(browser, url, "networkidle0"),
   getRuntimeEnv: getOgRuntimeEnv,
   loadWrapped: async (login, yearParam) => {
     const now = new Date();
