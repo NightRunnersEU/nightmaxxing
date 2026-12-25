@@ -17,7 +17,11 @@ changes in detail.
   still work, also across pages.
 - `/stats` is rebuilt around time ranges, models and agents.
 - Logins follow GitHub renames; old profile links redirect to the new login.
-- A yearly Recap story for signed-in users.
+- Wrapped, a year in review at `/<login>/wrapped/<year>`: a full-screen story over animated ASCII
+  scenes, with total tokens, API-equivalent spend, the biggest month, top models and agents, the
+  longest streak, the cache hit rate and a persona, and a card to restyle, download as a PNG (wide,
+  post or story) or share. Built on upstream's Recap player; the scenes are from
+  [ascii.rest](https://ascii.rest). Linked from profiles and a site banner in December and January.
 - The profile Agents section can rank agents by spend or by tokens.
 
 ### Changed

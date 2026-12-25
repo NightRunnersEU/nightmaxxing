@@ -19,6 +19,7 @@ import { MonthBars } from "../../components/charts/month-bars";
 import { StackedChartPanel } from "../../components/charts/stacked-bars";
 import { WeekdayBars } from "../../components/charts/weekday-bars";
 import { StatCard } from "../../components/stat-card";
+import { WrappedStrip } from "../../components/wrapped/wrapped-strip";
 import { Avatar } from "../../components/ui/avatar";
 import { buttonClassName } from "../../components/ui/button";
 import { Card } from "../../components/ui/card";
@@ -242,6 +243,11 @@ function ProfilePage() {
           />
         </div>
       </header>
+      <WrappedStrip
+        firstDate={profile.stats.firstDate}
+        lastDate={profile.stats.lastDate}
+        login={owner.login}
+      />
 
       {daily.days.length === 0 ? (
         <div className="px-4">

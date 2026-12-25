@@ -30,7 +30,7 @@ it("shows the Wrapped banner across pages until dismissed and keeps it off OG ca
   const layout = createRootRoute({ component: Route.options.component });
   const page = createRoute({ getParentRoute: () => layout, path: "$", component: () => null });
   const router = createRouter({
-    history: createMemoryHistory({ initialEntries: ["/alice"] }),
+    history: createMemoryHistory({ initialEntries: ["/bob"] }),
     routeTree: layout.addChildren([page]),
   });
   const root = createRoot(document);
@@ -61,7 +61,7 @@ it("shows the Wrapped banner across pages until dismissed and keeps it off OG ca
   expect(dismissButton()).not.toBeNull();
   act(() => dismissButton()?.click());
   expect(dismissButton()).toBeNull();
-  await act(() => router.navigate({ to: "/$user", params: { user: "alice" } }));
+  await act(() => router.navigate({ to: "/$user", params: { user: "bob" } }));
   expect(dismissButton()).toBeNull();
 
   // Leaving the site layout and returning remounts the banner in the same session.

@@ -52,8 +52,9 @@ describe("RecapEntry", () => {
     expect(await renderEntry(ME, new Date("2026-07-01T12:00:00Z"))).not.toContain("Wrapped");
   });
 
-  it("is not shown on the page it links to", async () => {
+  it("is not shown where the viewer already has the link", async () => {
     expect(await renderEntry(ME, DECEMBER, "/alice/wrapped/2026")).not.toContain("Wrapped");
+    expect(await renderEntry(ME, DECEMBER, "/alice")).not.toContain("Wrapped");
     expect(await renderEntry(ME, DECEMBER, "/bob/wrapped/2026")).toContain("2026 Wrapped");
   });
 });

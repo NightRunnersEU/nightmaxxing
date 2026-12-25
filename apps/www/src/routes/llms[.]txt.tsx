@@ -40,6 +40,7 @@ ${SUPPORTED_AGENTS.map((agent) => `- ${agent.label}`).join("\n")}
 - [Leaderboard](${siteUrl("/")}): every public user ranked by spend or tokens over 7 days, 30 days, or all time.
 - [Stats](${siteUrl("/stats")}): token volume, API-equivalent spend, and active users by model and coding agent, across every public profile.
 - Profiles: each user has a public page at \`${SITE_ORIGIN}/{login}\` with their spend, tokens, streaks, and per-model charts. Every profile is listed in the [sitemap](${siteUrl("/sitemap.xml")}).
+- Wrapped: a profile's year in review is at \`${SITE_ORIGIN}/{login}/wrapped/{year}\` (from 2024), and one month of it at \`${SITE_ORIGIN}/{login}/recap/{YYYY-MM}\`.
 
 ## Links
 

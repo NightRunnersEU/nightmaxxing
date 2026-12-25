@@ -1252,6 +1252,27 @@ body {
   color: var(--muted-foreground);
 }
 
+/* A link into Wrapped across a profile, over a slice of a scene. */
+.wr-strip {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  overflow: hidden;
+  border-block: 1px solid var(--border);
+  padding: 18px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.wr-strip:hover .tm-banner-beam {
+  opacity: 1;
+}
+.wr-strip + * {
+  border-top: 0;
+}
+
 /* The Wrapped page. */
 .wr-page {
   border-bottom: 1px solid var(--border);

@@ -30,13 +30,12 @@ function RecapEntry({ now = new Date() }: { now?: Date }) {
     }
   }, [year]);
 
-  // Pointless on the very page it links to.
-  if (
-    !viewer ||
-    dismissed ||
-    !isWrappedSeason(now) ||
-    pathname === wrappedPath(viewer.login, year)
-  ) {
+  if (!viewer || dismissed || !isWrappedSeason(now)) {
+    return null;
+  }
+  // Pointless on the page it links to, and the viewer's profile has its own link there.
+  const own = [wrappedPath(viewer.login, year), `/${encodeURIComponent(viewer.login)}`];
+  if (own.includes(pathname)) {
     return null;
   }
 

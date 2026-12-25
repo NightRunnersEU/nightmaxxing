@@ -18,5 +18,6 @@ describe("llms.txt", () => {
     expect(llms).toContain("[Stats](https://maxxing.nrght.eu/stats)");
     expect(llms).toContain("`https://maxxing.nrght.eu/{login}`");
     expect(llms).toContain("[sitemap](https://maxxing.nrght.eu/sitemap.xml)");
+    expect(llms).toContain("`https://maxxing.nrght.eu/{login}/wrapped/{year}`");
   });
 });

@@ -18,6 +18,7 @@ import {
   formatTokens,
   formatUsd,
 } from "../../lib/format";
+import { LOGIN_REDIRECT_HEADERS } from "../../lib/login-redirect";
 import { OG_IMAGE_HEIGHT, OG_IMAGE_WIDTH } from "../../lib/og";
 import { profileInsightsQueryOptions, profileQueryOptions } from "../../lib/queries";
 import {
@@ -99,6 +100,7 @@ async function loadRecap(queryClient: QueryClient, login: string, month: string)
   const canonicalLogin = profile.value.user.login;
   if (canonicalLogin !== login) {
     throw redirect({
+      headers: LOGIN_REDIRECT_HEADERS,
       params: { month, user: canonicalLogin },
       statusCode: 301,
       to: "/$user/recap/$month",
@@ -157,6 +159,14 @@ function RecapPage() {
               to="/$user"
             >
               {owner.login}
+            </Link>
+            <span className="text-sm text-muted-foreground"> · </span>
+            <Link
+              className="text-sm text-muted-foreground hover:text-foreground hover:underline"
+              params={{ user: owner.login, year: month.slice(0, 4) }}
+              to="/$user/wrapped/$year"
+            >
+              {month.slice(0, 4)} Wrapped
             </Link>
           </div>
         </div>
