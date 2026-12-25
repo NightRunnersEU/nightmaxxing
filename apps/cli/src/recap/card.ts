@@ -38,7 +38,8 @@ interface CardOptions {
   scene: TerminalScene;
   seconds: number;
   summary: WrappedSummary;
-  url: string;
+  /** Links to the year on the website, best first; the card shows the first that fits. */
+  urls: readonly string[];
 }
 
 /** The smallest terminal the drawn card fits. */
@@ -94,12 +95,17 @@ function monthWeeks(year: number): number[] {
   );
 }
 
+/** The first link the card has room for, or null: a shortened link opens nothing. */
+function fittingUrl(urls: readonly string[], cols: number): string | null {
+  return urls.find((url) => url.length <= Math.min(MAX_CARD_COLS, cols) - MARGIN) ?? null;
+}
+
 function personaSentence({ login, persona }: WrappedSummary): string {
   return `@${login} ${plainText(persona.detail.replaceAll("’", "'"))}`;
 }
 
 function drawCard(options: CardOptions): Canvas {
-  const { progress = 1, scene, seconds, summary, url } = options;
+  const { progress = 1, scene, seconds, summary, urls } = options;
   const cols = Math.min(MAX_CARD_COLS, options.cols);
   const sceneRows = Math.min(
     SCENE_ROWS.max,
@@ -123,8 +129,7 @@ function drawCard(options: CardOptions): Canvas {
 
   const width = cols - 2 * MARGIN;
   putText(canvas, MARGIN, dataTop + 9, truncate(personaSentence(summary), width), FOREGROUND);
-  // Never cut: a shortened link opens nothing.
-  putText(canvas, MARGIN, dataTop + 10, url, scene.accent);
+  putText(canvas, MARGIN, dataTop + 10, fittingUrl(urls, options.cols) ?? "", scene.accent);
 
   return canvas;
 }
@@ -221,11 +226,17 @@ function modelLabel(model: string, width: number): string {
   return truncate(name.length > width ? name.replace(/^claude-/, "") : name, width);
 }
 
-/** Agents by share of tokens, as many of the first four as fit. */
+/** Agents by share of tokens, as many of the first four as fit; the first one always does. */
 function agentLine({ agents }: WrappedSummary, width: number): string {
   let line = "";
   for (const agent of agents.slice(0, 4)) {
-    const next = `${line === "" ? "" : `${line} · `}${plainText(agent.label)} ${wholePercent(agent.sharePct)}`;
+    const label = plainText(agent.label);
+    const share = wholePercent(agent.sharePct);
+    if (line === "") {
+      line = `${truncate(label, width - share.length - 1)} ${share}`;
+      continue;
+    }
+    const next = `${line} · ${label} ${share}`;
     if (next.length > width) {
       break;
     }
@@ -287,6 +298,7 @@ export {
   CARD_GROUND,
   cardLines,
   drawCard,
+  fittingUrl,
   FOREGROUND,
   MAX_CARD_COLS,
   MIN_CARD_COLS,

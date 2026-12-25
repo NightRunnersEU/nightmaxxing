@@ -7,16 +7,16 @@ import { isUnauthorizedError } from "../auth-validation";
 import { booleanFlag } from "../flags";
 import { humanFrame, humanSpinner, shouldUseClack, supportsUnicode, writeJson } from "../output";
 import { renderRows, type ColorMode } from "../recap/canvas";
-import { cardLines, drawCard, MIN_CARD_COLS, MIN_CARD_ROWS } from "../recap/card";
-import { playRecap, stdoutScreen } from "../recap/player";
+import { cardLines, drawCard, fittingUrl, MIN_CARD_COLS, MIN_CARD_ROWS } from "../recap/card";
+import { playRecap, stdoutScreen, type RecapScreen } from "../recap/player";
 import { loadTerminalScene } from "../recap/scene";
 import {
   buildWrappedSummary,
   featuredWrappedYear,
   FIRST_WRAPPED_YEAR,
   parseWrappedYear,
-  wrappedUrl,
   yearBounds,
+  type SceneId,
   type WrappedSummary,
 } from "../recap/wrapped";
 import { ApiClientService, ConfigService, ConsoleService } from "../services";
@@ -34,6 +34,8 @@ interface RecapOptions {
   json: boolean;
   /** Clock for the default year; tests pin it. */
   now?: (() => Date) | undefined;
+  /** Where the animation is drawn; stdout unless a test watches it. */
+  screen?: RecapScreen | undefined;
   /** Print the card without playing it. */
   still: boolean;
   /** What the terminal can do; tests pin it. */
@@ -86,7 +88,9 @@ const recapCommand = Command.make(
     json: booleanFlag("json").pipe(Flag.withDescription("Output machine-readable JSON")),
     still: booleanFlag("still").pipe(Flag.withDescription("Print the card without the animation")),
     year: Argument.String("year").pipe(
-      Argument.withDescription("The year to show, like 2026 (default: the current one)"),
+      Argument.withDescription(
+        "The year to show, like 2026 (default: the current one; in January, the one that just ended)",
+      ),
       Argument.optional,
     ),
   },
@@ -101,10 +105,10 @@ function recapEffect(options: RecapOptions) {
     const terminal = options.terminal ?? terminalAbilities();
     // In a file or a pipe the card stands alone, without progress lines.
     const progress = { json: options.json, silent: !terminal.tty };
-    const { summary, url } = yield* humanFrame("Recap", progress, fetchRecap(options, progress));
+    const { page, summary } = yield* humanFrame("Recap", progress, fetchRecap(options, progress));
 
     if (options.json) {
-      yield* writeJson(recapReport(summary, url));
+      yield* writeJson(recapReport(summary, page));
       return;
     }
     if (summary.activeDays === 0) {
@@ -116,34 +120,40 @@ function recapEffect(options: RecapOptions) {
       return;
     }
 
+    const { colors } = terminal;
     const view = recapView(terminal, options.still);
-    if (view === "lines" || terminal.colors === null) {
-      const lines = cardLines(summary, {
-        cols: terminal.columns,
-        unicode: terminal.unicode,
-        url,
-      });
-      yield* Effect.sync(() => output.log(lines.join("\n")));
-      return;
+    const printLines = (cols: number) =>
+      Effect.sync(() =>
+        output.log(cardLines(summary, { cols, unicode: terminal.unicode, url: page }).join("\n")),
+      );
+    if (view === "lines" || colors === null) {
+      return yield* printLines(terminal.columns);
     }
 
-    const colors = terminal.colors;
-    const { scene, seconds } =
+    // A scene picked with the arrows travels with the link, where it fits.
+    const urls = (id: SceneId) =>
+      id === summary.persona.scene ? [page] : [`${page}?scene=${id}`, page];
+    const { scene, sceneId, seconds } =
       view === "play"
-        ? yield* playRecap({ colors, screen: stdoutScreen, summary, url })
+        ? yield* playRecap({ colors, screen: options.screen ?? stdoutScreen, summary, urls })
         : {
             scene: yield* Effect.promise(() => loadTerminalScene(summary.persona.scene)),
+            sceneId: summary.persona.scene,
             seconds: 0,
           };
     // The window may have changed size while it played.
     const { columns, rows } = options.terminal ?? terminalAbilities();
     if (columns < MIN_CARD_COLS) {
-      const lines = cardLines(summary, { cols: columns, unicode: terminal.unicode, url });
-      yield* Effect.sync(() => output.log(lines.join("\n")));
-      return;
+      return yield* printLines(columns);
     }
-    const card = drawCard({ colors, cols: columns, rows, scene, seconds, summary, url });
-    yield* Effect.sync(() => output.log(renderRows(card, colors).join("\n")));
+    const links = urls(sceneId);
+    const card = drawCard({ colors, cols: columns, rows, scene, seconds, summary, urls: links });
+    yield* Effect.sync(() => {
+      output.log(renderRows(card, colors).join("\n"));
+      if (fittingUrl(links, columns) === null) {
+        output.log(page);
+      }
+    });
   });
 }
 
@@ -173,9 +183,14 @@ function fetchRecap(options: RecapOptions, progress: { json: boolean; silent: bo
       const summary = yield* fetchSummary(client, user, year, now);
       yield* Effect.sync(() => spinner.stop(`Your ${year}, ${user.login}`));
 
-      return { summary, url: wrappedUrl(user.login, year, undefined, stored.wwwUrl) };
+      return { page: recapPageUrl(stored.wwwUrl, user.login, year), summary };
     }).pipe(Effect.tapError(() => Effect.sync(() => spinner.error("Could not fetch your recap"))));
   });
+}
+
+/** The year on the website; joined like the links of `stats`, so any configured address works. */
+function recapPageUrl(wwwUrl: string, login: string, year: number): string {
+  return `${wwwUrl.replace(/\/$/, "")}/${encodeURIComponent(login)}/wrapped/${year}`;
 }
 
 function fetchUser(client: NightmaxxingApiClient) {
@@ -256,7 +271,7 @@ function terminalAbilities(): TerminalAbilities {
   const { stdin, stdout } = process;
 
   return {
-    colors: colorMode(process.env["COLORTERM"], () => stdout.getColorDepth()),
+    colors: colorMode(process.env, () => stdout.getColorDepth()),
     columns: stdout.columns ?? MIN_CARD_COLS,
     decorated: shouldUseClack(),
     keys: stdin.isTTY === true && typeof stdin.setRawMode === "function",
@@ -267,7 +282,12 @@ function terminalAbilities(): TerminalAbilities {
 }
 
 /** COLORTERM first: Node reports 256 colours for every Terminal.app, also the newer 24-bit ones. */
-function colorMode(colorTerm: string | undefined, depth: () => number): ColorMode | null {
+function colorMode(env: Record<string, string | undefined>, depth: () => number): ColorMode | null {
+  // GNU screen passes on the outer terminal's variables, but misreads its colours.
+  if (env["TERM"]?.startsWith("screen") === true && env["TMUX"] === undefined) {
+    return null;
+  }
+  const colorTerm = env["COLORTERM"];
   if (colorTerm === "truecolor" || colorTerm === "24bit") {
     return "rgb";
   }
@@ -286,6 +306,7 @@ export {
   recapCommand,
   recapEffect,
   RecapError,
+  recapPageUrl,
   recapReport,
   recapView,
 };

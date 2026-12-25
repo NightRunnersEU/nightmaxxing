@@ -22,7 +22,6 @@ import {
   wholePercent,
   wrappedMetrics,
   wrappedTopModels,
-  wrappedUrl,
   yearBounds,
   type WrappedSummary,
 } from "../../../www/src/lib/wrapped";
@@ -42,7 +41,6 @@ export {
   wholePercent,
   wrappedMetrics,
   wrappedTopModels,
-  wrappedUrl,
   yearBounds,
 };
 

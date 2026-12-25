@@ -41,12 +41,14 @@ interface PlayerOptions {
   colors: ColorMode;
   screen: RecapScreen;
   summary: WrappedSummary;
-  url: string;
+  /** The links for a card showing `scene`, best first (see CardOptions). */
+  urls: (scene: SceneId) => readonly string[];
 }
 
 /** What was on screen at the end, so the card left behind is the same picture. */
 interface PlayerResult {
   scene: TerminalScene;
+  sceneId: SceneId;
   seconds: number;
 }
 
@@ -59,6 +61,11 @@ const BEGIN_FRAME = "\x1b[?2026h";
 const END_FRAME = "\x1b[?2026l";
 
 const FRAME_MS = 80;
+/**
+ * Every so many frames, about two seconds, everything is drawn again: a window
+ * resized there and back between two frames loses cells without a trace.
+ */
+const FULL_REDRAW_FRAMES = 25;
 /** How long the heatmap and the bars take to fill in. */
 const INTRO_SECONDS = 1.6;
 const KEY_HINT = "←/→ change scene · q quit";
@@ -103,9 +110,8 @@ function introProgress(seconds: number): number {
 
 /** The frame for the terminal's current size: the card and the key hint under it. */
 function drawFrame(
-  { colors, screen, summary, url }: PlayerOptions,
-  scene: TerminalScene,
-  seconds: number,
+  { colors, screen, summary, urls }: PlayerOptions,
+  { scene, sceneId, seconds }: PlayerResult,
 ): Canvas {
   const cols = Math.min(MAX_CARD_COLS, screen.columns);
   const { rows } = screen;
@@ -125,7 +131,7 @@ function drawFrame(
     scene,
     seconds,
     summary,
-    url,
+    urls: urls(sceneId),
   });
   card.glyphs.forEach((glyph, cell) => {
     frame.glyphs[cell] = glyph;
@@ -144,9 +150,11 @@ function playRecap(options: PlayerOptions) {
   return Effect.scoped(
     Effect.gen(function* () {
       const terminal = yield* Terminal.Terminal;
+      const loadScene = (id: SceneId) => Effect.promise(() => loadTerminalScene(id));
       let sceneId: SceneId = summary.persona.scene;
-      let scene = yield* Effect.promise(() => loadTerminalScene(sceneId));
       let seconds = 0;
+      // Before the screen changes, so the first frame is a whole card.
+      yield* loadScene(sceneId);
 
       yield* alternateScreen(screen);
       const keys = yield* terminal.readInput;
@@ -162,10 +170,10 @@ function playRecap(options: PlayerOptions) {
           if (QUIT_KEYS.has(key.name)) {
             return;
           }
+          // Only noted here: building a scene blocks, and a held arrow key
+          // passes many of them before the key that quits.
           if (key.name === "left" || key.name === "right") {
             sceneId = neighborScene(sceneId, key.name === "left" ? -1 : 1);
-            const next = sceneId;
-            scene = yield* Effect.promise(() => loadTerminalScene(next));
           }
         }
         // The terminal ends the input on Ctrl+C, Ctrl+D and when it is closed.
@@ -174,15 +182,18 @@ function playRecap(options: PlayerOptions) {
       const drawFrames = Effect.gen(function* () {
         let shown: Canvas | null = null;
         let size = "";
-        while (true) {
+        for (let frames = 0; ; frames += 1) {
+          const id = sceneId;
+          const scene = yield* loadScene(id);
           seconds = ((yield* Clock.currentTimeMillis) - startedAt) / 1000;
           if (!screen.busy) {
             const { columns, rows } = screen;
             const resized = size !== `${columns}x${rows}`;
             size = `${columns}x${rows}`;
-            const frame = drawFrame(options, scene, seconds);
+            const frame = drawFrame(options, { scene, sceneId: id, seconds });
             const left = Math.max(0, (columns - frame.cols) >> 1);
-            const changes = renderChanges(resized ? null : shown, frame, colors, left);
+            const redraw = resized || frames % FULL_REDRAW_FRAMES === 0;
+            const changes = renderChanges(redraw ? null : shown, frame, colors, left);
             shown = changes.shown;
             if (changes.output !== "") {
               // A resize moves the card, so what was drawn before has to go.
@@ -195,7 +206,7 @@ function playRecap(options: PlayerOptions) {
       });
 
       yield* Effect.raceFirst(readKeys, drawFrames);
-      return { scene, seconds } satisfies PlayerResult;
+      return { scene: yield* loadScene(sceneId), sceneId, seconds } satisfies PlayerResult;
     }),
   );
 }

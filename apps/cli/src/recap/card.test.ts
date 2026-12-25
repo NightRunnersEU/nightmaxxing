@@ -33,7 +33,7 @@ function card(options: Partial<CardOptions> = {}) {
     scene,
     seconds: 0,
     summary,
-    url: url(summary.login),
+    urls: [url(summary.login)],
     ...options,
   });
 }
@@ -66,6 +66,25 @@ describe("drawCard", () => {
     expect(canvas.rows).toBe(MIN_CARD_ROWS - 1);
     expect(rows.at(-1)).toBe(`  ${url(LONG_LOGIN)}`);
     expect(rows.find((row) => row.includes("66.7%"))).toMatch(/ sonnet-5-5 +66\.7%$/);
+  });
+
+  it("shows the best link that fits, and never part of one", () => {
+    const [long, short] = [`${url("alice")}?scene=${"x".repeat(60)}`, url("alice")];
+    const lastRow = (urls: string[]) => rowsOf(card({ urls })).at(-1);
+
+    expect(lastRow([long, short])).toBe(`  ${short}`);
+    expect(lastRow([`${short}?scene=earthrise`, short])).toBe(`  ${short}?scene=earthrise`);
+    expect(lastRow([long])).toBe("");
+  });
+
+  it("shortens the first agent rather than showing none", () => {
+    const days = FIXTURE_DAILY.days.map((day) =>
+      day.source === "claude" ? { ...day, source: "copilot" } : day,
+    );
+    const summary = wrappedFixture({ daily: { ...FIXTURE_DAILY, days } });
+    const rows = rowsOf(card({ cols: MIN_CARD_COLS, rows: MIN_CARD_ROWS, summary }));
+
+    expect(rows.at(-4)).toMatch(/D +GitHub Copilot… 75%$/);
   });
 
   it("stops the heatmap at the last synced day while the year runs", () => {

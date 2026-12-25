@@ -1,9 +1,11 @@
 import { NodeServices } from "@effect/platform-node";
-import { Cause, Effect, Exit, Layer } from "effect";
+import { Cause, Effect, Exit, Layer, Option, Queue, Terminal } from "effect";
 import { UserId, type AuthUser } from "@nightmaxxing/api-contract";
 import { describe, expect, it } from "vite-plus/test";
 
+import { wrappedUrl } from "../../../www/src/lib/wrapped";
 import { FIXTURE_DAILY, FIXTURE_INSIGHTS } from "../../../www/src/lib/wrapped-fixture";
+import { ENTER_SCREEN, LEAVE_SCREEN } from "../recap/player";
 import { makeStubApiClient, type StubResponse } from "../testing/stub-api-client";
 import {
   ApiClientService,
@@ -17,6 +19,7 @@ import {
   InvalidRecapYearError,
   recapEffect,
   RecapError,
+  recapPageUrl,
   recapView,
   type RecapOptions,
   type TerminalAbilities,
@@ -56,6 +59,22 @@ const pipe: TerminalAbilities = { ...fullTerminal, colors: null, decorated: fals
 
 const now = () => new Date("2026-12-25T12:00:00Z");
 
+/** A terminal where the right arrow and then q have been pressed. */
+const typedTerminal = Terminal.make({
+  columns: Effect.succeed(100),
+  display: () => Effect.void,
+  readInput: Effect.gen(function* () {
+    const keys = yield* Queue.make<Terminal.UserInput, Cause.Done>();
+    for (const name of ["right", "q"]) {
+      const key = { ctrl: false, meta: false, name, shift: false };
+      Queue.offerUnsafe(keys, { input: Option.none(), key });
+    }
+    return keys;
+  }),
+  readLine: Effect.die("not used"),
+  rows: Effect.succeed(34),
+});
+
 async function run(
   options: Partial<RecapOptions> = {},
   api: { responses?: Record<string, StubResponse>; stored?: CliConfig } = {},
@@ -85,7 +104,7 @@ async function run(
       },
     }),
     NodeServices.layer,
-  );
+  ).pipe(Layer.merge(Layer.succeed(Terminal.Terminal)(typedTerminal)));
   const exit = await Effect.runPromiseExit(
     recapEffect({ json: false, now, still: false, terminal: pipe, ...options }).pipe(
       Effect.provide(layer),
@@ -118,6 +137,35 @@ describe("recapEffect", () => {
 
     expect(rows).toHaveLength(33);
     expect(rows.every((row) => row.startsWith("\x1b[0") && row.endsWith("\x1b[0m"))).toBe(true);
+  });
+
+  it("plays, then leaves the card behind with the scene that was picked", async () => {
+    const writes: string[] = [];
+    const screen = {
+      busy: false,
+      columns: 100,
+      rows: 34,
+      write: (text: string) => {
+        writes.push(text);
+      },
+    };
+    const { exit, logs } = await run({ screen, terminal: fullTerminal });
+
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect([writes[0], writes.at(-1)]).toEqual([ENTER_SCREEN, LEAVE_SCREEN]);
+    // The Builder opens with the first scene; this is the second.
+    expect(logs.at(-1)).toContain("https://nightmaxxing.test/alice/wrapped/2026?scene=tokyo-rain");
+  });
+
+  it("prints a link too long for the card under it", async () => {
+    const wwwUrl = `https://${"preview-".repeat(12)}.nightmaxxing.test`;
+    const { logs } = await run(
+      { still: true, terminal: fullTerminal },
+      { stored: { ...config, wwwUrl } },
+    );
+
+    expect(logs.at(-1)).toBe(`${wwwUrl}/alice/wrapped/2026`);
+    expect(logs.at(-2)).not.toContain("preview-");
   });
 
   it("writes a report of its own for --json, not the website's summary", async () => {
@@ -203,6 +251,16 @@ describe("recapEffect", () => {
   });
 });
 
+describe("recapPageUrl", () => {
+  it("is the website's own link, and joins any configured address", () => {
+    expect(recapPageUrl("https://maxxing.nrght.eu", "a b", 2026)).toBe(wrappedUrl("a b", 2026));
+    expect(recapPageUrl("https://example.test/sub/", "alice", 2026)).toBe(
+      "https://example.test/sub/alice/wrapped/2026",
+    );
+    expect(recapPageUrl("localhost", "alice", 2026)).toBe("localhost/alice/wrapped/2026");
+  });
+});
+
 describe("recapView", () => {
   it("plays only where it can be seen and left", () => {
     expect(recapView(fullTerminal, false)).toBe("play");
@@ -229,11 +287,14 @@ describe("colorMode", () => {
     Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
     try {
       expect([
-        colorMode("truecolor", () => 8),
-        colorMode(undefined, () => 24),
-        colorMode("", () => 8),
-        colorMode(undefined, () => 4),
-      ]).toEqual(["rgb", "rgb", "256", null]);
+        colorMode({ COLORTERM: "truecolor" }, () => 8),
+        colorMode({}, () => 24),
+        colorMode({ COLORTERM: "" }, () => 8),
+        colorMode({}, () => 4),
+        // GNU screen, and tmux, which may use the same TERM.
+        colorMode({ COLORTERM: "truecolor", TERM: "screen" }, () => 24),
+        colorMode({ COLORTERM: "truecolor", TERM: "screen-256color", TMUX: "/tmp/t" }, () => 8),
+      ]).toEqual(["rgb", "rgb", "256", null, null, "rgb"]);
     } finally {
       Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: original });
     }

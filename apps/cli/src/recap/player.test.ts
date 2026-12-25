@@ -57,7 +57,7 @@ function play(screen: RecapScreen, presses: readonly Press[]) {
       colors: "rgb",
       screen,
       summary,
-      url: "https://maxxing.nrght.eu/alice/wrapped/2026",
+      urls: (id) => [`https://maxxing.nrght.eu/alice/wrapped/2026?scene=${id}`],
     }).pipe(Effect.provideService(Terminal.Terminal, terminal), Effect.raceFirst(typing));
   });
 
@@ -88,11 +88,19 @@ describe("playRecap", () => {
   );
 
   it("changes the scene with the arrows, also when typed faster than it draws", async () => {
-    const { screen } = makeScreen();
-    const exit = await play(screen, [{ name: "right" }, { name: "right" }, { name: "q" }]);
+    const { screen, writes } = makeScreen();
+    const exit = await play(screen, [
+      { name: "left" },
+      ...Array.from({ length: 3 }, () => ({ name: "right" })),
+      () => visible(writes).includes("?scene=earthrise"),
+      { name: "q" },
+    ]);
 
     // The Builder opens with the first scene.
-    expect(Exit.isSuccess(exit) && exit.value.scene.accent).toBe(accentOf("earthrise"));
+    expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
+      scene: { accent: accentOf("earthrise") },
+      sceneId: "earthrise",
+    });
   });
 
   it("is an interrupt when the input ends, as on Ctrl+C or a closed window", async () => {
@@ -138,6 +146,16 @@ describe("playRecap", () => {
     // Centred: ten columns either side of the widest card.
     expect(cleared[0]).toContain("\x1b[1;11H");
     expect(visible(cleared.slice(1))).toMatch(/Needs a window of 80x24.*q quit/s);
+  });
+
+  it("draws everything again now and then, for cells the terminal lost", async () => {
+    const { screen, writes } = makeScreen();
+    const heading = () => visible(writes).split("Top models by").length - 1;
+    await play(screen, [() => heading() > 1, { name: "q" }]);
+
+    // The heading never changes, and nothing was cleared for it.
+    expect(heading()).toBe(2);
+    expect(writes.filter((text) => text.includes("\x1b[2J"))).toHaveLength(2);
   });
 
   it("waits while the terminal is still busy with the last frame", async () => {
