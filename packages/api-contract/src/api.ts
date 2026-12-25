@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
-import * as HttpApi from "effect/unstable/httpapi/HttpApi";
-import * as HttpApiEndpoint from "effect/unstable/httpapi/HttpApiEndpoint";
-import * as HttpApiGroup from "effect/unstable/httpapi/HttpApiGroup";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 
 import { DateKey } from "./date-key";
 import {
@@ -22,6 +22,10 @@ import { InsightsGroup } from "./insights";
 import { AllowCliToken, Authorization, CliAuth, ErrorBoundary } from "./middleware";
 import {
   AdminUsersResponse,
+  BoardAction,
+  BoardInvite,
+  BoardStandings,
+  PrivateBoard,
   CliLoginApproveInput,
   CliLoginApproveResponse,
   CliLoginPollInput,
@@ -33,6 +37,7 @@ import {
   HealthResponse,
   IngestUsageInput,
   LeaderboardMetric,
+  LeaderboardOffset,
   LeaderboardResponse,
   LeaderboardSource,
   LeaderboardWindow,
@@ -44,11 +49,13 @@ import {
   ProfileDailyGroupBy,
   ProfileDailyResponse,
   ProfileIdentityResponse,
+  ProfileIndexResponse,
   ProfileResponse,
   ShadowBanUserResponse,
   StatsResponse,
   UsageCheckInInput,
   UsageCheckInResponse,
+  UsageRangeId,
   SyncUsageInput,
   SyncUsageResponse,
   TokenId,
@@ -125,6 +132,48 @@ class MeGroup extends HttpApiGroup.make("me")
       error: TokenNotFound,
     }),
   )
+  .add(
+    HttpApiEndpoint.get("boards", "/me/boards", {
+      success: Schema.Array(PrivateBoard),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("standings", "/me/boards/:id", {
+      params: { id: Schema.String },
+      query: { metric: Schema.optionalKey(LeaderboardMetric), window: UsageRangeId },
+      success: BoardStandings,
+      error: Forbidden,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("createBoard", "/me/boards", {
+      payload: Schema.Struct({ name: Schema.String }),
+      success: Schema.Struct({ id: Schema.String }),
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("previewBoardInvite", "/me/boards/preview", {
+      payload: Schema.Struct({ code: Schema.String }),
+      success: BoardInvite,
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("joinBoard", "/me/boards/join", {
+      payload: Schema.Struct({ code: Schema.String }),
+      success: Schema.Struct({ id: Schema.String }),
+      error: BadRequest,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("manageBoard", "/me/boards/:id/manage", {
+      params: { id: Schema.String },
+      payload: BoardAction,
+      success: OkResponse,
+      error: Forbidden,
+    }),
+  )
   .middleware(Authorization) {}
 
 /** Unauthenticated, so both endpoints are rate-limited per client IP. */
@@ -179,6 +228,7 @@ class LeaderboardGroup extends HttpApiGroup.make("leaderboard").add(
   HttpApiEndpoint.get("list", "/leaderboard", {
     query: {
       metric: Schema.optional(LeaderboardMetric),
+      offset: Schema.optional(LeaderboardOffset),
       /** Only usage from this agent (`source` tag, e.g. "codex"). */
       source: Schema.optional(LeaderboardSource),
       window: Schema.optional(LeaderboardWindow),
@@ -200,6 +250,16 @@ class StatsGroup extends HttpApiGroup.make("stats").add(
  * undeclared tag would not decode into a typed error on the client.
  */
 class ProfilesGroup extends HttpApiGroup.make("profiles")
+  .add(
+    // The sitemap's source: every public profile, a page at a time, by login.
+    HttpApiEndpoint.get("index", "/profiles", {
+      query: {
+        /** Start after this login (the previous page's `nextAfter`). */
+        after: Schema.optional(Schema.String),
+      },
+      success: ProfileIndexResponse,
+    }),
+  )
   .add(
     HttpApiEndpoint.get("identity", "/profiles/:login/identity", {
       params: {
@@ -225,6 +285,7 @@ class ProfilesGroup extends HttpApiGroup.make("profiles")
       },
       query: {
         groupBy: Schema.optional(ProfileDailyGroupBy),
+        includeRank: Schema.optional(Schema.Boolean),
         since: Schema.optional(DateKey),
         until: Schema.optional(DateKey),
       },

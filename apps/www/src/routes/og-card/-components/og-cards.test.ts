@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { ProfileResponse } from "@nightmaxxing/api-contract";
 
+import ember from "../../../../public/favicon.png?inline";
 import { ProfileOgCard, SiteOgCard } from "./og-cards";
 import { formatTokens, formatUsd } from "../../../lib/format";
 
@@ -14,6 +15,7 @@ describe("OG cards", () => {
       createElement(ProfileOgCard, { data: { profile: profile() } }),
     );
 
+    expect(html).toContain(`src="${ember}"`);
     expect(html).toContain(`>${formatUsd(123.45)}<`);
     expect(html).toContain(`>${formatTokens(987_654)}<`);
   });
@@ -22,6 +24,7 @@ describe("OG cards", () => {
     const html = renderToStaticMarkup(createElement(SiteOgCard));
 
     expect(html).toContain('id="og-card"');
+    expect(html).toContain(`src="${ember}"`);
     expect(html).toContain("The best place to track token usage");
     expect(html).toContain("nightmaxxing bootstrap");
   });
@@ -45,6 +48,6 @@ function profile(): Profile {
       spendUsd: 123.45,
       totalTokens: 987_654,
     },
-    user: { avatarUrl: null, login: "pondorasti", name: null },
+    user: { avatarUrl: null, githubLogin: "pondorasti", login: "pondorasti", name: null },
   };
 }

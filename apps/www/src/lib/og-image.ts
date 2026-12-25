@@ -110,11 +110,18 @@ async function renderOgImage(
   }
 }
 
-async function captureOgCardScreenshot(browser: OgBrowser, url: string): Promise<Uint8Array> {
+/** How settled the page must be: `networkidle2` tolerates two requests still open. */
+type OgCaptureWait = "networkidle0" | "networkidle2";
+
+async function captureOgCardScreenshot(
+  browser: OgBrowser,
+  url: string,
+  waitUntil: OgCaptureWait = "networkidle2",
+): Promise<Uint8Array> {
   const response = await browser.quickAction("screenshot", {
     gotoOptions: {
       timeout: 30_000,
-      waitUntil: "networkidle2",
+      waitUntil,
     },
     screenshotOptions: {
       omitBackground: false,

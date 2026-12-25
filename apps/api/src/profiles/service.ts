@@ -12,6 +12,8 @@ import type {
   ProfileDailyResponse,
   ProfileDailyRow,
   ProfileIdentityResponse,
+  ProfileIndexEntry,
+  ProfileIndexResponse,
   ProfileResponse,
   ProfileStats,
   UserId,
@@ -31,8 +33,16 @@ import { leaderboardWindowStart } from "../usage/ranking";
 /** Longest span one daily request may cover (about three years of days). */
 const MAX_DAILY_RANGE_DAYS = 3 * 366;
 
+/**
+ * Profiles per index page. The query binds three values whatever the page
+ * size, so this is not held to D1's 100-parameter cap; it is sized so the
+ * sitemap reads 50,000 profiles in 50 requests.
+ */
+const PROFILE_INDEX_PAGE_SIZE = 1_000;
+
 interface DailyQuery {
   groupBy: ProfileDailyGroupBy;
+  includeRank?: boolean | undefined;
   since?: string | undefined;
   until?: string | undefined;
 }
@@ -51,9 +61,16 @@ interface ProfilesServiceShape {
     query: DailyQuery,
     viewerUserId: UserId | null,
   ): Effect.Effect<ProfileDailyResponse, BadRequest | UserNotFound>;
+  /**
+   * One page of every public profile, by login, starting after `after`.
+   * Always the anonymous view: a shadow-banned owner is never listed.
+   */
+  getIndex(after: string | null): Effect.Effect<ProfileIndexResponse>;
 }
 
 interface ProfileUser {
+  /** The linked GitHub account's login as last reported by GitHub. */
+  githubLogin: string | null;
   shadowBanned: boolean;
   /** Internal identity; responses expose it only as a PublicUser. */
   user: AuthUser;
@@ -62,6 +79,7 @@ interface ProfileUser {
 type ProfileStatsWithoutRank = Omit<ProfileStats, "leaderboardRank">;
 
 interface ProfilesRepositoryShape {
+  /** By current login, else by an old one (login_aliases), case-insensitively. */
   findUserByLogin(login: string): Effect.Effect<Option.Option<ProfileUser>, DatabaseError>;
   leaderboardRank(input: {
     since: string | null;
@@ -76,6 +94,16 @@ interface ProfilesRepositoryShape {
     userId: string,
     window: { today: string; until: string },
   ): Effect.Effect<ProfileStatsWithoutRank, DatabaseError>;
+  /**
+   * Up to `limit` visible users with usage up to `until`, by login
+   * ascending, after `after` (null = from the first); each with their latest
+   * day of usage. The same users the all-time leaderboard ranks, unranked.
+   */
+  index(input: {
+    after: string | null;
+    limit: number;
+    until: string;
+  }): Effect.Effect<ProfileIndexEntry[], DatabaseError>;
   /** Both bounds are always set: see {@link profileDailyBounds}. */
   daily(
     userId: string,
@@ -106,16 +134,16 @@ const makeProfilesService = Effect.fn("makeProfilesService")(function* () {
       return yield* Effect.fail(new UserNotFound({ login }));
     }
 
-    return result.value.user;
+    return result.value;
   });
 
   return ProfilesService.of({
     getIdentity: Effect.fn("ProfilesService.getIdentity")(function* (login, viewerUserId) {
-      const user = yield* requireUser(login, viewerUserId);
+      const { user } = yield* requireUser(login, viewerUserId);
       return { avatarUrl: user.avatarUrl, login: user.login };
     }),
     getProfile: Effect.fn("ProfilesService.getProfile")(function* (login, viewerUserId) {
-      const user = yield* requireUser(login, viewerUserId);
+      const { githubLogin, user } = yield* requireUser(login, viewerUserId);
       const now = new Date();
       const until = latestUsageDateKey(now);
       const [stats, leaderboardRank] = yield* Effect.all(
@@ -130,17 +158,41 @@ const makeProfilesService = Effect.fn("makeProfilesService")(function* () {
         { concurrency: "unbounded" },
       ).pipe(Effect.orDie);
 
-      return { stats: { ...stats, leaderboardRank }, user: toPublicUser(user) };
+      return { stats: { ...stats, leaderboardRank }, user: { ...toPublicUser(user), githubLogin } };
     }),
     getDaily: Effect.fn("ProfilesService.getDaily")(function* (login, query, viewerUserId) {
-      const user = yield* requireUser(login, viewerUserId);
+      const { user } = yield* requireUser(login, viewerUserId);
       const now = new Date();
       const bounds = yield* profileDailyBounds(query, now);
-      const days = yield* repository
-        .daily(user.id, { groupBy: query.groupBy, ...bounds })
-        .pipe(Effect.orDie);
+      const [days, rank] = yield* Effect.all(
+        [
+          repository.daily(user.id, { groupBy: query.groupBy, ...bounds }),
+          // Ordinary chart reads only need this user's rows. Recap also ranks
+          // the user against everyone with visible usage in the same window.
+          query.includeRank
+            ? repository.leaderboardRank({ userId: user.id, ...bounds })
+            : Effect.succeed(undefined),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.orDie);
 
-      return { days, range: profileDailyRange(query, bounds, days, now) };
+      return {
+        days,
+        ...(rank === undefined ? {} : { leaderboardRank: rank }),
+        range: profileDailyRange(query, bounds, days, now),
+      };
+    }),
+    getIndex: Effect.fn("ProfilesService.getIndex")(function* (after) {
+      // One extra row says whether another page follows.
+      const rows = yield* repository
+        .index({ after, limit: PROFILE_INDEX_PAGE_SIZE + 1, until: latestUsageDateKey(new Date()) })
+        .pipe(Effect.orDie);
+      const entries = rows.slice(0, PROFILE_INDEX_PAGE_SIZE);
+
+      return {
+        entries,
+        nextAfter: rows.length > PROFILE_INDEX_PAGE_SIZE ? (entries.at(-1)?.login ?? null) : null,
+      };
     }),
   });
 });
@@ -207,6 +259,7 @@ function profileDailyRange(
 export {
   makeProfilesService,
   MAX_DAILY_RANGE_DAYS,
+  PROFILE_INDEX_PAGE_SIZE,
   profileDailyBounds,
   profileDailyRange,
   ProfilesRepository,

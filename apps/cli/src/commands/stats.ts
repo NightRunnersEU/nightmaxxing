@@ -1,5 +1,5 @@
 import { Data, Effect } from "effect";
-import { Command, Flag } from "effect/unstable/cli";
+import { Command, Flag } from "effect/cli";
 import type {
   AuthUser,
   ProfileInsightsResponse,
@@ -11,6 +11,7 @@ import { isUnauthorizedError } from "../auth-validation";
 import { booleanFlag } from "../flags";
 import { formatUrl, humanFrame, humanLog, humanSpinner, writeJson } from "../output";
 import { ApiClientService, ConfigService } from "../services";
+import type { NightmaxxingApiClient } from "../services/api-client";
 import { NotLoggedInError } from "./whoami";
 
 /**
@@ -76,39 +77,9 @@ function statsEffect(options: StatsOptions) {
       const month = localMonthKey(now);
       const spinner = yield* humanSpinner("Fetching stats", options);
 
-      const report = yield* Effect.gen(function* () {
-        const me = yield* withApiRetry(() => client.me.me(), ME_RETRY_POLICY).pipe(
-          Effect.mapError(({ cause }) =>
-            isUnauthorizedError(cause) ? new NotLoggedInError() : new StatsError({ cause }),
-          ),
-        );
-        const login = me.user.login;
-        // Public reads: the same quick, single retry as /me.
-        const [profile, insights] = yield* Effect.all(
-          [
-            withApiRetry(() => client.profiles.get({ params: { login } }), ME_RETRY_POLICY),
-            withApiRetry(
-              () =>
-                client.insights.profile({
-                  params: { login },
-                  query: { since: `${month}-01`, until: localDayKey(now) },
-                }),
-              ME_RETRY_POLICY,
-            ),
-          ],
-          { concurrency: "unbounded" },
-        ).pipe(Effect.mapError(({ cause }) => new StatsError({ cause })));
-        const profilePath = `${stored.wwwUrl.replace(/\/$/, "")}/${encodeURIComponent(login)}`;
-
-        return {
-          insights,
-          month,
-          profileUrl: profilePath,
-          recapUrl: `${profilePath}/recap/${month}`,
-          stats: profile.stats,
-          user: me.user,
-        } satisfies StatsReport;
-      }).pipe(Effect.tapError(() => Effect.sync(() => spinner.error("Could not fetch stats"))));
+      const report = yield* fetchReport(client, stored.wwwUrl, month, localDayKey(now)).pipe(
+        Effect.tapError(() => Effect.sync(() => spinner.error("Could not fetch stats"))),
+      );
 
       if (options.json) {
         yield* writeJson(report);
@@ -125,6 +96,49 @@ function statsEffect(options: StatsOptions) {
       }
     }),
   );
+}
+
+function toStatsError({ cause }: { cause: unknown }) {
+  return new StatsError({ cause });
+}
+
+/** The signed-in user, their profile and this month's insights, in one report. */
+function fetchReport(client: NightmaxxingApiClient, wwwUrl: string, month: string, until: string) {
+  return Effect.gen(function* () {
+    const me = yield* withApiRetry(() => client.me.me(), ME_RETRY_POLICY).pipe(
+      Effect.mapError(({ cause }) =>
+        isUnauthorizedError(cause) ? new NotLoggedInError() : new StatsError({ cause }),
+      ),
+    );
+    const login = me.user.login;
+    // Public reads: the same quick, single retry as /me.
+    const [profile, insights] = yield* Effect.all(
+      [
+        withApiRetry(() => client.profiles.get({ params: { login } }), ME_RETRY_POLICY).pipe(
+          Effect.mapError(toStatsError),
+        ),
+        withApiRetry(
+          () =>
+            client.insights.profile({
+              params: { login },
+              query: { since: `${month}-01`, until },
+            }),
+          ME_RETRY_POLICY,
+        ).pipe(Effect.mapError(toStatsError)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const profileUrl = `${wwwUrl.replace(/\/$/, "")}/${encodeURIComponent(login)}`;
+
+    return {
+      insights,
+      month,
+      profileUrl,
+      recapUrl: `${profileUrl}/recap/${month}`,
+      stats: profile.stats,
+      user: me.user,
+    } satisfies StatsReport;
+  });
 }
 
 /** The human summary, one line per fact. */

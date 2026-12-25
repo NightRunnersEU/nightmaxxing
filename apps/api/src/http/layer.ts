@@ -7,13 +7,13 @@ import {
   HttpServerRequest,
   HttpServerError,
   HttpServerResponse,
-} from "effect/unstable/http";
-import * as Etag from "effect/unstable/http/Etag";
-import * as HttpPlatform from "effect/unstable/http/HttpPlatform";
-import * as HttpApi from "effect/unstable/httpapi/HttpApi";
-import * as HttpApiBuilder from "effect/unstable/httpapi/HttpApiBuilder";
-import type * as HttpApiEndpoint from "effect/unstable/httpapi/HttpApiEndpoint";
-import * as HttpApiError from "effect/unstable/httpapi/HttpApiError";
+} from "effect/http";
+import * as Etag from "effect/http/Etag";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiError from "effect/http-api/HttpApiError";
 
 import {
   CurrentCliIdentity,
@@ -30,11 +30,13 @@ import {
 } from "@nightmaxxing/api-contract";
 
 import { AdminService } from "../admin/service";
+import { AfterResponse } from "../after-response";
 import { sessionTokenFrom } from "../auth/cookies";
 import { AuthService } from "../auth/service";
 import { CliLoginService } from "../clilogin/service";
 import { AppConfig, type Deployment, deploymentForHost, deployments } from "../config";
 import { InsightsService } from "../insights/service";
+import { BoardService } from "../leaderboard/private";
 import { LeaderboardService } from "../leaderboard/service";
 import type { OAuthProviders } from "../oauth/registry";
 import { ProfilesService } from "../profiles/service";
@@ -155,6 +157,45 @@ const meHandlers = HttpApiBuilder.group(NightmaxxingApi, "me", (handlers) =>
         return { user };
       }),
     )
+    .handle("boards", () =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).list((yield* CurrentUser).id);
+      }),
+    )
+    .handle("standings", ({ params, query }) =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).standings(
+          (yield* CurrentUser).id,
+          params.id,
+          query.window,
+          query.metric ?? "tokens",
+        );
+      }),
+    )
+    .handle("createBoard", ({ payload }) =>
+      Effect.gen(function* () {
+        return yield* (yield* BoardService).create((yield* CurrentUser).id, payload.name);
+      }),
+    )
+    .handle("previewBoardInvite", ({ payload }) =>
+      Effect.gen(function* () {
+        yield* cacheControl(PRIVATE_CACHE_CONTROL);
+        return yield* (yield* BoardService).preview((yield* CurrentUser).id, payload.code);
+      }),
+    )
+    .handle("joinBoard", ({ payload }) =>
+      Effect.gen(function* () {
+        return yield* (yield* BoardService).join((yield* CurrentUser).id, payload.code);
+      }),
+    )
+    .handle("manageBoard", ({ params, payload }) =>
+      Effect.gen(function* () {
+        yield* (yield* BoardService).manage((yield* CurrentUser).id, params.id, payload);
+        return { ok: true };
+      }),
+    )
     .handle("listAccounts", () =>
       Effect.gen(function* () {
         const user = yield* CurrentUser;
@@ -232,6 +273,23 @@ const cliLoginHandlers = HttpApiBuilder.group(NightmaxxingApi, "cliLogin", (hand
     ),
 );
 
+/**
+ * CLI activity is when CLI-only users (who rarely sign in on the web) follow
+ * a GitHub rename. The check is claimed at most once a day per user in D1,
+ * runs after the response, and never fails the request.
+ */
+function followGitHubRenameAfterResponse(userId: string) {
+  return Effect.gen(function* () {
+    const auth = yield* AuthService;
+    const check = auth
+      .refreshGitHubLogin(userId)
+      .pipe(Effect.catchCause((cause) => Effect.logWarning("GitHub login check failed", cause)));
+    // Looked up per call: the worker provides it per request (see AfterResponse).
+    const afterResponse = yield* Effect.serviceOption(AfterResponse);
+    yield* Option.isSome(afterResponse) ? afterResponse.value.run(check) : check;
+  });
+}
+
 const usageHandlers = HttpApiBuilder.group(NightmaxxingApi, "usage", (handlers) =>
   handlers
     .handle("checkIn", ({ endpoint, payload }) =>
@@ -239,7 +297,9 @@ const usageHandlers = HttpApiBuilder.group(NightmaxxingApi, "usage", (handlers) 
         yield* rejectUndeclaredProperties(endpoint);
         const identity = yield* CurrentCliIdentity;
         const usage = yield* UsageService;
-        return yield* usage.checkIn(identity, payload.device, payload.service);
+        const response = yield* usage.checkIn(identity, payload.device, payload.service);
+        yield* followGitHubRenameAfterResponse(identity.user.id);
+        return response;
       }),
     )
     .handle("ingest", ({ endpoint, payload }) =>
@@ -247,12 +307,14 @@ const usageHandlers = HttpApiBuilder.group(NightmaxxingApi, "usage", (handlers) 
         yield* rejectUndeclaredProperties(endpoint);
         const identity = yield* CurrentCliIdentity;
         const usage = yield* UsageService;
-        return yield* usage.ingestRaw(
+        const response = yield* usage.ingestRaw(
           identity,
           payload.device,
           payload.reports,
           payload.sourceStats,
         );
+        yield* followGitHubRenameAfterResponse(identity.user.id);
+        return response;
       }),
     )
     .handle("sync", ({ endpoint, payload }) =>
@@ -260,7 +322,14 @@ const usageHandlers = HttpApiBuilder.group(NightmaxxingApi, "usage", (handlers) 
         yield* rejectUndeclaredProperties(endpoint);
         const identity = yield* CurrentCliIdentity;
         const usage = yield* UsageService;
-        return yield* usage.syncBatch(identity, payload.device, payload.days, payload.sourceStats);
+        const response = yield* usage.syncBatch(
+          identity,
+          payload.device,
+          payload.days,
+          payload.sourceStats,
+        );
+        yield* followGitHubRenameAfterResponse(identity.user.id);
+        return response;
       }),
     )
     .handle("logout", () =>
@@ -283,9 +352,22 @@ const leaderboardHandlers = HttpApiBuilder.group(NightmaxxingApi, "leaderboard",
       const metric = query.metric ?? DEFAULT_LEADERBOARD_METRIC;
       const window = query.window ?? DEFAULT_LEADERBOARD_WINDOW;
 
-      const entries = yield* leaderboard.list(metric, window, query.source);
-      yield* cacheControl(PUBLIC_READ_CACHE_CONTROL);
-      return { entries, metric, source: query.source, window };
+      const page = yield* leaderboard.list(
+        metric,
+        window,
+        query.offset,
+        yield* viewerUserId,
+        query.source,
+      );
+      // The page carries the viewer's rank, so a signed-in response is private.
+      yield* cacheControl(yield* viewerCacheControl());
+      // `source` is only echoed when an agent was asked for.
+      return {
+        ...page,
+        metric,
+        ...(query.source === undefined ? {} : { source: query.source }),
+        window,
+      };
     }),
   ),
 );
@@ -307,6 +389,15 @@ const viewerUserId = Effect.gen(function* () {
 
 const profilesHandlers = HttpApiBuilder.group(NightmaxxingApi, "profiles", (handlers) =>
   handlers
+    .handle("index", ({ query }) =>
+      Effect.gen(function* () {
+        const profiles = yield* ProfilesService;
+        const page = yield* profiles.getIndex(query.after ?? null);
+        // Never resolves the viewer, so every response is the same public list.
+        yield* cacheControl(PUBLIC_READ_CACHE_CONTROL);
+        return page;
+      }),
+    )
     .handle("identity", ({ params }) =>
       Effect.gen(function* () {
         const profiles = yield* ProfilesService;
@@ -330,6 +421,7 @@ const profilesHandlers = HttpApiBuilder.group(NightmaxxingApi, "profiles", (hand
           params.login,
           {
             groupBy: query.groupBy ?? "model",
+            includeRank: query.includeRank,
             since: query.since,
             until: query.until,
           },
@@ -494,11 +586,21 @@ const corsLayer = HttpRouter.middleware(
 
 const OPENAPI_PATH = "/openapi.json";
 
+/**
+ * Every response is data for the site and the CLI, never a page. Public reads
+ * are plain GETs a crawler can reach (the pages on maxxing.nrght.eu name them),
+ * and without this their JSON can be listed in search results beside the
+ * pages built from it. A header, not robots.txt: a crawler rendering a page
+ * still needs to fetch them.
+ */
+const NOINDEX_HEADERS = { "x-robots-tag": "noindex" } as const;
+
 /** Client ids are echoed and logged, so only short, header-safe ones are kept. */
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /**
- * Mints/propagates x-request-id (logs carry it via annotations) and renders
+ * Mints/propagates x-request-id (logs carry it via annotations), keeps every
+ * response out of search results ({@link NOINDEX_HEADERS}), and renders
  * whatever the routes left unanswered in the contract's error envelope: an
  * unknown path is 404 RouteNotFound, a known path with the wrong method 405
  * MethodNotAllowed, and a fault in a raw route 500 InternalServerError.
@@ -521,7 +623,10 @@ const requestIdLayer = HttpRouter.middleware(
         Effect.catchCause((cause) => unansweredResponse(request, cause)),
         Effect.annotateLogs("requestId", requestId),
       );
-      return HttpServerResponse.setHeader(response, "x-request-id", requestId);
+      return HttpServerResponse.setHeaders(response, {
+        "x-request-id": requestId,
+        ...NOINDEX_HEADERS,
+      });
     }) as Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>,
   { global: true },
 );
@@ -723,6 +828,7 @@ type ApiServices =
   | AuthService
   | CliLoginService
   | InsightsService
+  | BoardService
   | LeaderboardService
   | OAuthProviders
   | ProfilesService

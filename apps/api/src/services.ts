@@ -5,6 +5,7 @@ import { AuthServiceLive } from "./auth/d1";
 import { CleanupServiceLive } from "./cleanup/d1";
 import { CliLoginServiceLive } from "./clilogin/d1";
 import { InsightsServiceLive } from "./insights/d1";
+import { BoardServiceLive } from "./leaderboard/private";
 import { LeaderboardServiceLive } from "./leaderboard/d1";
 import { OAuthProvidersLive } from "./oauth/registry";
 import { ProfilesServiceLive } from "./profiles/d1";
@@ -22,6 +23,7 @@ const ServicesLive = Layer.mergeAll(
   CleanupServiceLive,
   CliLoginServiceLive,
   InsightsServiceLive,
+  BoardServiceLive,
   LeaderboardServiceLive,
   OAuthProvidersLive,
   ProfilesServiceLive,

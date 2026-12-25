@@ -30,7 +30,9 @@ type DeviceId = typeof DeviceId.Type;
  * devices must present a UUID. Responses keep the plain {@link DeviceId}.
  */
 const NewDeviceId = DeviceId.check(
-  Schema.isPattern(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/),
+  Schema.isPattern(
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/u,
+  ),
 );
 
 type NewDeviceId = typeof NewDeviceId.Type;
@@ -570,6 +572,12 @@ type LeaderboardSource = typeof LeaderboardSource.Type;
 const DEFAULT_LEADERBOARD_METRIC = "spend" as const satisfies LeaderboardMetric;
 const DEFAULT_LEADERBOARD_WINDOW = "30d" as const satisfies LeaderboardWindow;
 
+/** How many ranks a leaderboard page skips (query string): a non-negative integer. */
+const LeaderboardOffset = Schema.FiniteFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 /** One public user's usage over some window; the leaderboard adds `rank`. */
 const UserUsageMetric = Schema.Struct({
   activeDays: Schema.Number,
@@ -585,9 +593,56 @@ const LeaderboardEntry = UserUsageMetric.mapFields(Struct.assign({ rank: Schema.
 
 type LeaderboardEntry = typeof LeaderboardEntry.Type;
 
+const PrivateBoard = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  owner: Schema.String,
+});
+type PrivateBoard = typeof PrivateBoard.Type;
+
+const BoardInvite = PrivateBoard.mapFields(Struct.assign({ member: Schema.Boolean }));
+type BoardInvite = typeof BoardInvite.Type;
+
+const ProfileDailyRange = Schema.Struct({
+  firstDate: Schema.String,
+  lastDate: Schema.String,
+});
+
+type ProfileDailyRange = typeof ProfileDailyRange.Type;
+
+const BoardStandings = Schema.Struct({
+  range: ProfileDailyRange,
+  metric: LeaderboardMetric,
+  entries: Schema.Array(UserUsageMetric),
+  inviteCode: Schema.NullOr(Schema.String),
+});
+type BoardStandings = typeof BoardStandings.Type;
+
+const BoardAction = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["leave", "delete", "rotate"]) }),
+  Schema.Struct({ action: Schema.Literal("remove"), login: Schema.String }),
+]);
+type BoardAction = typeof BoardAction.Type;
+
 const LeaderboardResponse = Schema.Struct({
   entries: Schema.Array(LeaderboardEntry),
   metric: LeaderboardMetric,
+  /**
+   * The `offset` of the next page, or null on the last one. The server always
+   * sends it; it is optional so a client still decodes a response cached from
+   * before pagination (treat a missing key as the last page).
+   */
+  nextOffset: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))),
+  /**
+   * How many users rank under this metric and window. Always sent; optional
+   * so a response cached before it existed still decodes.
+   */
+  total: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  /**
+   * The signed-in viewer's rank under this metric and window; null when
+   * signed out or unranked. Always sent; optional like `total`.
+   */
+  viewerRank: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)))),
   /** The agent the ranking is limited to, when one was requested. */
   source: Schema.optional(LeaderboardSource),
   window: LeaderboardWindow,
@@ -635,19 +690,37 @@ const StatsDailyModelPoint = Schema.Struct({
 type StatsDailyModelPoint = typeof StatsDailyModelPoint.Type;
 
 /**
- * Series per stats chart: www stacks each metric's top models and folds the
- * rest into one "Other" series. The API keeps every model that ranks in the
- * top `STATS_CHART_MODEL_LIMIT` of any charted metric (spend, tokens,
- * sessions) and sums the long tail into `STATS_OTHER_MODEL_KEY`, so the
- * charts stay exact without shipping every model ever seen.
+ * The time ranges /stats, private boards and profiles offer: trailing day counts ending on
+ * the latest day, or `ytd` (from Jan 1). /stats aggregates every one of them
+ * server-side, since distinct user counts can't be summed from daily rows.
+ */
+const UsageRangeId = Schema.Literals(["2w", "1m", "2m", "3m", "6m", "ytd"]);
+
+type UsageRangeId = typeof UsageRangeId.Type;
+
+const USAGE_RANGE_DAYS = {
+  "2w": 14,
+  "1m": 30,
+  "2m": 60,
+  "3m": 90,
+  "6m": 182,
+  ytd: null,
+} as const satisfies Record<UsageRangeId, number | null>;
+
+/**
+ * Series per stats chart: www stacks the selected metric's top series and
+ * folds the rest into one "Other" series. The API keeps every series that
+ * ranks in the top `STATS_CHART_MODEL_LIMIT` by spend or tokens in any range
+ * and sums the long tail into `STATS_OTHER_MODEL_KEY`, so every range's chart
+ * stays exact without shipping every model ever seen.
  */
 const STATS_CHART_MODEL_LIMIT = 10;
 const STATS_OTHER_MODEL_KEY = "Other";
 
-/** One (date, model) cell of a window's daily charts; `rowCount` is sessions. */
-const StatsChartPoint = StatsDailyModelPoint.mapFields(Struct.omit(["outputTokens"]));
+/** One (date, key) cell of a stats chart series; `key` is a model or a source. */
+const StatsSeriesPoint = StatsDailyModelPoint.mapFields(Struct.omit(["outputTokens", "rowCount"]));
 
-type StatsChartPoint = typeof StatsChartPoint.Type;
+type StatsSeriesPoint = typeof StatsSeriesPoint.Type;
 
 const StatsRankedMetric = Schema.Struct({
   key: Schema.String,
@@ -659,28 +732,32 @@ const StatsRankedMetric = Schema.Struct({
 
 type StatsRankedMetric = typeof StatsRankedMetric.Type;
 
-/** `ytd` starts on Jan 1 of the server's current UTC year. */
-const StatsWindowId = Schema.Literals(["last30d", "ytd"]);
-
-type StatsWindowId = typeof StatsWindowId.Type;
-
-const StatsWindow = Schema.Struct({
-  /** Daily chart cells, date-ascending; see `STATS_OTHER_MODEL_KEY`. */
-  dailyByModel: Schema.Array(StatsChartPoint),
+/** One range's exact aggregates; its chart rows are the response's daily series from `since`. */
+const StatsRange = Schema.Struct({
   modelsBySpend: Schema.Array(StatsRankedMetric),
   modelsByTokens: Schema.Array(StatsRankedMetric),
   /** Inclusive YYYY-MM-DD lower bound. */
   since: Schema.String,
+  /** Every source, by tokens. */
   sources: Schema.Array(StatsRankedMetric),
   totals: StatsTotals,
-});
+  // Named, so OpenAPI references one component instead of inlining it per range.
+}).annotate({ identifier: "StatsRange" });
 
-type StatsWindow = typeof StatsWindow.Type;
+type StatsRange = typeof StatsRange.Type;
 
-/** Exactly what the /stats page renders: one entry per selectable window. */
+/** Exactly what the /stats page renders. */
 const StatsResponse = Schema.Struct({
+  /** Totals per day (with distinct users), date-ascending, from the earliest range's start. */
+  daily: Schema.Array(StatsDailyPoint),
+  /** (date, model) cells over `daily`'s days; see `STATS_OTHER_MODEL_KEY`. */
+  dailyByModel: Schema.Array(StatsSeriesPoint),
+  /** (date, source) cells over `daily`'s days; see `STATS_OTHER_MODEL_KEY`. */
+  dailyBySource: Schema.Array(StatsSeriesPoint),
   generatedAt: Schema.String,
-  windows: Schema.Record(StatsWindowId, StatsWindow),
+  ranges: Schema.Record(UsageRangeId, StatsRange),
+  /** Inclusive YYYY-MM-DD upper bound of every range: the ingest ceiling. */
+  until: Schema.String,
 });
 
 type StatsResponse = typeof StatsResponse.Type;
@@ -709,16 +786,57 @@ const ProfileStats = Schema.Struct({
 
 type ProfileStats = typeof ProfileStats.Type;
 
+/**
+ * The profile owner: PublicUser plus the login of their linked GitHub
+ * account, as GitHub last reported it. `login` is the nightmaxxing username
+ * and can differ (a `-2` suffix, a Google-derived name, a since-renamed
+ * GitHub account), so links to GitHub use `githubLogin`; null when no GitHub
+ * account is linked.
+ */
+const ProfileUser = Schema.Struct({
+  ...PublicUser.fields,
+  githubLogin: Schema.NullOr(Schema.String),
+});
+
+type ProfileUser = typeof ProfileUser.Type;
+
 const ProfileResponse = Schema.Struct({
   stats: ProfileStats,
-  user: PublicUser,
+  user: ProfileUser,
 });
 
 type ProfileResponse = typeof ProfileResponse.Type;
 
+/** One public profile in the profile index: its login and last active day. */
+const ProfileIndexEntry = Schema.Struct({
+  /** The latest day with usage, as the user's local day (YYYY-MM-DD), so it can be a day ahead of UTC. */
+  lastDate: Schema.String,
+  login: Schema.String,
+});
+
+type ProfileIndexEntry = typeof ProfileIndexEntry.Type;
+
+/**
+ * One page of every public profile (visible users with usage), by login
+ * ascending: what the sitemap lists. Unranked, so it stays cheap to read in
+ * full.
+ */
+const ProfileIndexResponse = Schema.Struct({
+  entries: Schema.Array(ProfileIndexEntry),
+  /** The `after` of the next page: the last login on this one. Null on the last page. */
+  nextAfter: Schema.NullOr(Schema.String),
+});
+
+type ProfileIndexResponse = typeof ProfileIndexResponse.Type;
+
 // Public endpoint: device names are hostnames, visible only to their owner
 // (via /me/devices), so they are deliberately not a public grouping.
-const ProfileDailyGroupBy = Schema.Literals(["model", "source"]);
+/**
+ * `sourceModel` groups by both: one row per (date, source, model), with the
+ * model in `key` and the agent in `source`. The profile page reads it once
+ * and filters by agent in the browser.
+ */
+const ProfileDailyGroupBy = Schema.Literals(["model", "source", "sourceModel"]);
 
 type ProfileDailyGroupBy = typeof ProfileDailyGroupBy.Type;
 
@@ -726,20 +844,21 @@ type ProfileDailyGroupBy = typeof ProfileDailyGroupBy.Type;
  * One row per (date, key); `key` is the model or source the row groups by.
  * Only the fields the profile charts read are carried on the wire — input/cache
  * token breakdowns are intentionally omitted to keep the profile payload small.
+ * `source` is only sent for `groupBy=sourceModel`, where `key` is the model.
  */
-const ProfileDailyRow = StatsDailyModelPoint.mapFields(Struct.omit(["rowCount"]));
+const ProfileDailyRow = StatsDailyModelPoint.mapFields((fields) => ({
+  ...Struct.omit(fields, ["rowCount"]),
+  source: Schema.optionalKey(Schema.String),
+}));
 
 type ProfileDailyRow = typeof ProfileDailyRow.Type;
 
-const ProfileDailyRange = Schema.Struct({
-  firstDate: Schema.String,
-  lastDate: Schema.String,
-});
-
-type ProfileDailyRange = typeof ProfileDailyRange.Type;
-
 const ProfileDailyResponse = Schema.Struct({
   days: Schema.Array(ProfileDailyRow),
+  /** When requested, the profile's spend rank over the same inclusive usage window. */
+  leaderboardRank: Schema.optionalKey(
+    Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  ),
   range: ProfileDailyRange,
 });
 
@@ -901,6 +1020,10 @@ const AdminUsersResponse = Schema.Struct({
 type AdminUsersResponse = typeof AdminUsersResponse.Type;
 
 export {
+  BoardAction,
+  BoardInvite,
+  BoardStandings,
+  PrivateBoard,
   AdminAccountDebugSummary,
   AdminDeviceDebugRow,
   AdminDeviceStatus,
@@ -930,6 +1053,7 @@ export {
   IngestUsageInput,
   LeaderboardEntry,
   LeaderboardMetric,
+  LeaderboardOffset,
   LeaderboardResponse,
   LeaderboardSource,
   LeaderboardWindow,
@@ -946,8 +1070,11 @@ export {
   ProfileDailyResponse,
   ProfileDailyRow,
   ProfileIdentityResponse,
+  ProfileIndexEntry,
+  ProfileIndexResponse,
   ProfileResponse,
   ProfileStats,
+  ProfileUser,
   PublicUser,
   RawUsageReportInput,
   ServiceAutoUpdate,
@@ -963,14 +1090,13 @@ export {
   SourceUsageStatsInput,
   STATS_CHART_MODEL_LIMIT,
   STATS_OTHER_MODEL_KEY,
-  StatsChartPoint,
   StatsDailyModelPoint,
   StatsDailyPoint,
   StatsRankedMetric,
+  StatsRange,
   StatsResponse,
+  StatsSeriesPoint,
   StatsTotals,
-  StatsWindow,
-  StatsWindowId,
   SyncUsageDayInput,
   SyncUsageInput,
   SyncUsageResponse,
@@ -981,6 +1107,8 @@ export {
   UsageCheckInResponse,
   UsageDayInput,
   UsageDeviceInput,
+  USAGE_RANGE_DAYS,
+  UsageRangeId,
   UsageRawReportKind,
   UsageSource,
   UsdAmount,

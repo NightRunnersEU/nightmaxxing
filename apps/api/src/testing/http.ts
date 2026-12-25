@@ -1,6 +1,6 @@
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
+import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { AdminService } from "../admin/service";
 import { AuthService } from "../auth/service";
@@ -8,6 +8,7 @@ import { CliLoginService } from "../clilogin/service";
 import { AppConfig } from "../config";
 import { makeApiHttpEffect } from "../http/layer";
 import { InsightsService } from "../insights/service";
+import { BoardService } from "../leaderboard/private";
 import { LeaderboardService } from "../leaderboard/service";
 import { OAuthProviders } from "../oauth/registry";
 import { ProfilesService } from "../profiles/service";
@@ -56,7 +57,11 @@ const testConfig: AppConfig["Service"] = {
 
 async function makeTestApp(services: TestAppServices = {}): Promise<TestApp> {
   const admin = stub<AdminService["Service"]>("AdminService", services.admin);
-  const auth = stub<AuthService["Service"]>("AuthService", services.auth);
+  // CLI usage handlers trigger the daily GitHub login check; a no-op unless stubbed.
+  const auth = stub<AuthService["Service"]>("AuthService", {
+    refreshGitHubLogin: () => Effect.void,
+    ...services.auth,
+  });
   const cliLogin = stub<CliLoginService["Service"]>("CliLoginService", services.cliLogin);
   const insights = stub<InsightsService["Service"]>("InsightsService", services.insights);
   const leaderboard = stub<LeaderboardService["Service"]>(
@@ -74,6 +79,7 @@ async function makeTestApp(services: TestAppServices = {}): Promise<TestApp> {
     Context.add(AuthService, auth),
     Context.add(CliLoginService, cliLogin),
     Context.add(InsightsService, insights),
+    Context.add(BoardService, stub<BoardService["Service"]>("BoardService")),
     Context.add(LeaderboardService, leaderboard),
     Context.add(OAuthProviders, stub<OAuthProviders["Service"]>("OAuthProviders")),
     Context.add(ProfilesService, profiles),

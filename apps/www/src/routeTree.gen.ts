@@ -24,14 +24,20 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as homeIndexRouteImport } from './routes/(home)/index'
 import { Route as AuthedInternalRouteRouteImport } from './routes/_authed/internal/route'
 import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
+import { Route as CardChar123loginChar125DotsvgRouteImport } from './routes/card/{$login}[.]svg'
 import { Route as FaviconChar123loginChar125DotsvgRouteImport } from './routes/favicon/{$login}[.]svg'
+import { Route as LeaderboardJoinRouteImport } from './routes/leaderboard.join'
 import { Route as LoginCliRouteImport } from './routes/login_.cli'
 import { Route as OgCardIndexRouteImport } from './routes/og-card/index'
 import { Route as OgCardLoginRouteImport } from './routes/og-card/$login'
 import { Route as OgChar123loginChar125DotpngRouteImport } from './routes/og/{$login}[.]png'
 import { Route as UserRecapMonthRouteImport } from './routes/$user_/recap.$month'
+import { Route as UserWrappedYearRouteImport } from './routes/$user_/wrapped.$year'
+import { Route as AuthedLeaderboardPrivateRouteImport } from './routes/_authed/leaderboard/private'
 import { Route as OgCardRecapLoginMonthRouteImport } from './routes/og-card/recap/$login.$month'
+import { Route as OgCardWrappedLoginYearRouteImport } from './routes/og-card/wrapped/$login.$year'
 import { Route as OgRecapLoginChar123monthChar125DotpngRouteImport } from './routes/og/recap/$login.{$month}[.]png'
+import { Route as OgWrappedLoginChar123yearChar125DotpngRouteImport } from './routes/og/wrapped/$login.{$year}[.]png'
 
 const UserRouteRoute = UserRouteRouteImport.update({
   id: '/$user',
@@ -107,12 +113,23 @@ const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthedRoute,
 } as any)
+const CardChar123loginChar125DotsvgRoute =
+  CardChar123loginChar125DotsvgRouteImport.update({
+    id: '/card/{$login}.svg',
+    path: '/card/{$login}.svg',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const FaviconChar123loginChar125DotsvgRoute =
   FaviconChar123loginChar125DotsvgRouteImport.update({
     id: '/favicon/{$login}.svg',
     path: '/favicon/{$login}.svg',
     getParentRoute: () => rootRouteImport,
   } as any)
+const LeaderboardJoinRoute = LeaderboardJoinRouteImport.update({
+  id: '/leaderboard/join',
+  path: '/leaderboard/join',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginCliRoute = LoginCliRouteImport.update({
   id: '/login_/cli',
   path: '/login/cli',
@@ -139,15 +156,37 @@ const UserRecapMonthRoute = UserRecapMonthRouteImport.update({
   path: '/$user/recap/$month',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UserWrappedYearRoute = UserWrappedYearRouteImport.update({
+  id: '/$user_/wrapped/$year',
+  path: '/$user/wrapped/$year',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthedLeaderboardPrivateRoute =
+  AuthedLeaderboardPrivateRouteImport.update({
+    id: '/leaderboard/private',
+    path: '/leaderboard/private',
+    getParentRoute: () => AuthedRoute,
+  } as any)
 const OgCardRecapLoginMonthRoute = OgCardRecapLoginMonthRouteImport.update({
   id: '/og-card/recap/$login/$month',
   path: '/og-card/recap/$login/$month',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OgCardWrappedLoginYearRoute = OgCardWrappedLoginYearRouteImport.update({
+  id: '/og-card/wrapped/$login/$year',
+  path: '/og-card/wrapped/$login/$year',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OgRecapLoginChar123monthChar125DotpngRoute =
   OgRecapLoginChar123monthChar125DotpngRouteImport.update({
     id: '/og/recap/$login/{$month}.png',
     path: '/og/recap/$login/{$month}.png',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const OgWrappedLoginChar123yearChar125DotpngRoute =
+  OgWrappedLoginChar123yearChar125DotpngRouteImport.update({
+    id: '/og/wrapped/$login/{$year}.png',
+    path: '/og/wrapped/$login/{$year}.png',
     getParentRoute: () => rootRouteImport,
   } as any)
 
@@ -166,14 +205,20 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/internal': typeof AuthedInternalRouteRoute
   '/settings': typeof AuthedSettingsRoute
+  '/card/{$login}.svg': typeof CardChar123loginChar125DotsvgRoute
   '/favicon/{$login}.svg': typeof FaviconChar123loginChar125DotsvgRoute
+  '/leaderboard/join': typeof LeaderboardJoinRoute
   '/login/cli': typeof LoginCliRoute
   '/og-card/$login': typeof OgCardLoginRoute
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/og-card/': typeof OgCardIndexRoute
   '/$user/recap/$month': typeof UserRecapMonthRoute
+  '/$user/wrapped/$year': typeof UserWrappedYearRoute
+  '/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
   '/og-card/recap/$login/$month': typeof OgCardRecapLoginMonthRoute
+  '/og-card/wrapped/$login/$year': typeof OgCardWrappedLoginYearRoute
   '/og/recap/$login/{$month}.png': typeof OgRecapLoginChar123monthChar125DotpngRoute
+  '/og/wrapped/$login/{$year}.png': typeof OgWrappedLoginChar123yearChar125DotpngRoute
 }
 export interface FileRoutesByTo {
   '/$user': typeof UserRouteRoute
@@ -190,14 +235,20 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/internal': typeof AuthedInternalRouteRoute
   '/settings': typeof AuthedSettingsRoute
+  '/card/{$login}.svg': typeof CardChar123loginChar125DotsvgRoute
   '/favicon/{$login}.svg': typeof FaviconChar123loginChar125DotsvgRoute
+  '/leaderboard/join': typeof LeaderboardJoinRoute
   '/login/cli': typeof LoginCliRoute
   '/og-card/$login': typeof OgCardLoginRoute
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/og-card': typeof OgCardIndexRoute
   '/$user/recap/$month': typeof UserRecapMonthRoute
+  '/$user/wrapped/$year': typeof UserWrappedYearRoute
+  '/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
   '/og-card/recap/$login/$month': typeof OgCardRecapLoginMonthRoute
+  '/og-card/wrapped/$login/$year': typeof OgCardWrappedLoginYearRoute
   '/og/recap/$login/{$month}.png': typeof OgRecapLoginChar123monthChar125DotpngRoute
+  '/og/wrapped/$login/{$year}.png': typeof OgWrappedLoginChar123yearChar125DotpngRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -215,15 +266,21 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/_authed/internal': typeof AuthedInternalRouteRoute
   '/_authed/settings': typeof AuthedSettingsRoute
+  '/card/{$login}.svg': typeof CardChar123loginChar125DotsvgRoute
   '/favicon/{$login}.svg': typeof FaviconChar123loginChar125DotsvgRoute
+  '/leaderboard/join': typeof LeaderboardJoinRoute
   '/login_/cli': typeof LoginCliRoute
   '/og-card/$login': typeof OgCardLoginRoute
   '/og/{$login}.png': typeof OgChar123loginChar125DotpngRoute
   '/(home)/': typeof homeIndexRoute
   '/og-card/': typeof OgCardIndexRoute
   '/$user_/recap/$month': typeof UserRecapMonthRoute
+  '/$user_/wrapped/$year': typeof UserWrappedYearRoute
+  '/_authed/leaderboard/private': typeof AuthedLeaderboardPrivateRoute
   '/og-card/recap/$login/$month': typeof OgCardRecapLoginMonthRoute
+  '/og-card/wrapped/$login/$year': typeof OgCardWrappedLoginYearRoute
   '/og/recap/$login/{$month}.png': typeof OgRecapLoginChar123monthChar125DotpngRoute
+  '/og/wrapped/$login/{$year}.png': typeof OgWrappedLoginChar123yearChar125DotpngRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -242,14 +299,20 @@ export interface FileRouteTypes {
     | '/terms'
     | '/internal'
     | '/settings'
+    | '/card/{$login}.svg'
     | '/favicon/{$login}.svg'
+    | '/leaderboard/join'
     | '/login/cli'
     | '/og-card/$login'
     | '/og/{$login}.png'
     | '/og-card/'
     | '/$user/recap/$month'
+    | '/$user/wrapped/$year'
+    | '/leaderboard/private'
     | '/og-card/recap/$login/$month'
+    | '/og-card/wrapped/$login/$year'
     | '/og/recap/$login/{$month}.png'
+    | '/og/wrapped/$login/{$year}.png'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$user'
@@ -266,14 +329,20 @@ export interface FileRouteTypes {
     | '/terms'
     | '/internal'
     | '/settings'
+    | '/card/{$login}.svg'
     | '/favicon/{$login}.svg'
+    | '/leaderboard/join'
     | '/login/cli'
     | '/og-card/$login'
     | '/og/{$login}.png'
     | '/og-card'
     | '/$user/recap/$month'
+    | '/$user/wrapped/$year'
+    | '/leaderboard/private'
     | '/og-card/recap/$login/$month'
+    | '/og-card/wrapped/$login/$year'
     | '/og/recap/$login/{$month}.png'
+    | '/og/wrapped/$login/{$year}.png'
   id:
     | '__root__'
     | '/$user'
@@ -290,15 +359,21 @@ export interface FileRouteTypes {
     | '/terms'
     | '/_authed/internal'
     | '/_authed/settings'
+    | '/card/{$login}.svg'
     | '/favicon/{$login}.svg'
+    | '/leaderboard/join'
     | '/login_/cli'
     | '/og-card/$login'
     | '/og/{$login}.png'
     | '/(home)/'
     | '/og-card/'
     | '/$user_/recap/$month'
+    | '/$user_/wrapped/$year'
+    | '/_authed/leaderboard/private'
     | '/og-card/recap/$login/$month'
+    | '/og-card/wrapped/$login/$year'
     | '/og/recap/$login/{$month}.png'
+    | '/og/wrapped/$login/{$year}.png'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -314,15 +389,20 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   TermsRoute: typeof TermsRoute
+  CardChar123loginChar125DotsvgRoute: typeof CardChar123loginChar125DotsvgRoute
   FaviconChar123loginChar125DotsvgRoute: typeof FaviconChar123loginChar125DotsvgRoute
+  LeaderboardJoinRoute: typeof LeaderboardJoinRoute
   LoginCliRoute: typeof LoginCliRoute
   OgCardLoginRoute: typeof OgCardLoginRoute
   OgChar123loginChar125DotpngRoute: typeof OgChar123loginChar125DotpngRoute
   homeIndexRoute: typeof homeIndexRoute
   OgCardIndexRoute: typeof OgCardIndexRoute
   UserRecapMonthRoute: typeof UserRecapMonthRoute
+  UserWrappedYearRoute: typeof UserWrappedYearRoute
   OgCardRecapLoginMonthRoute: typeof OgCardRecapLoginMonthRoute
+  OgCardWrappedLoginYearRoute: typeof OgCardWrappedLoginYearRoute
   OgRecapLoginChar123monthChar125DotpngRoute: typeof OgRecapLoginChar123monthChar125DotpngRoute
+  OgWrappedLoginChar123yearChar125DotpngRoute: typeof OgWrappedLoginChar123yearChar125DotpngRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -432,11 +512,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSettingsRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/card/{$login}.svg': {
+      id: '/card/{$login}.svg'
+      path: '/card/{$login}.svg'
+      fullPath: '/card/{$login}.svg'
+      preLoaderRoute: typeof CardChar123loginChar125DotsvgRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/favicon/{$login}.svg': {
       id: '/favicon/{$login}.svg'
       path: '/favicon/{$login}.svg'
       fullPath: '/favicon/{$login}.svg'
       preLoaderRoute: typeof FaviconChar123loginChar125DotsvgRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/leaderboard/join': {
+      id: '/leaderboard/join'
+      path: '/leaderboard/join'
+      fullPath: '/leaderboard/join'
+      preLoaderRoute: typeof LeaderboardJoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login_/cli': {
@@ -474,11 +568,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UserRecapMonthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/$user_/wrapped/$year': {
+      id: '/$user_/wrapped/$year'
+      path: '/$user/wrapped/$year'
+      fullPath: '/$user/wrapped/$year'
+      preLoaderRoute: typeof UserWrappedYearRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/leaderboard/private': {
+      id: '/_authed/leaderboard/private'
+      path: '/leaderboard/private'
+      fullPath: '/leaderboard/private'
+      preLoaderRoute: typeof AuthedLeaderboardPrivateRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/og-card/recap/$login/$month': {
       id: '/og-card/recap/$login/$month'
       path: '/og-card/recap/$login/$month'
       fullPath: '/og-card/recap/$login/$month'
       preLoaderRoute: typeof OgCardRecapLoginMonthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/og-card/wrapped/$login/$year': {
+      id: '/og-card/wrapped/$login/$year'
+      path: '/og-card/wrapped/$login/$year'
+      fullPath: '/og-card/wrapped/$login/$year'
+      preLoaderRoute: typeof OgCardWrappedLoginYearRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/og/recap/$login/{$month}.png': {
@@ -488,17 +603,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OgRecapLoginChar123monthChar125DotpngRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/og/wrapped/$login/{$year}.png': {
+      id: '/og/wrapped/$login/{$year}.png'
+      path: '/og/wrapped/$login/{$year}.png'
+      fullPath: '/og/wrapped/$login/{$year}.png'
+      preLoaderRoute: typeof OgWrappedLoginChar123yearChar125DotpngRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface AuthedRouteChildren {
   AuthedInternalRouteRoute: typeof AuthedInternalRouteRoute
   AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedLeaderboardPrivateRoute: typeof AuthedLeaderboardPrivateRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedInternalRouteRoute: AuthedInternalRouteRoute,
   AuthedSettingsRoute: AuthedSettingsRoute,
+  AuthedLeaderboardPrivateRoute: AuthedLeaderboardPrivateRoute,
 }
 
 const AuthedRouteWithChildren =
@@ -517,16 +641,22 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   TermsRoute: TermsRoute,
+  CardChar123loginChar125DotsvgRoute: CardChar123loginChar125DotsvgRoute,
   FaviconChar123loginChar125DotsvgRoute: FaviconChar123loginChar125DotsvgRoute,
+  LeaderboardJoinRoute: LeaderboardJoinRoute,
   LoginCliRoute: LoginCliRoute,
   OgCardLoginRoute: OgCardLoginRoute,
   OgChar123loginChar125DotpngRoute: OgChar123loginChar125DotpngRoute,
   homeIndexRoute: homeIndexRoute,
   OgCardIndexRoute: OgCardIndexRoute,
   UserRecapMonthRoute: UserRecapMonthRoute,
+  UserWrappedYearRoute: UserWrappedYearRoute,
   OgCardRecapLoginMonthRoute: OgCardRecapLoginMonthRoute,
+  OgCardWrappedLoginYearRoute: OgCardWrappedLoginYearRoute,
   OgRecapLoginChar123monthChar125DotpngRoute:
     OgRecapLoginChar123monthChar125DotpngRoute,
+  OgWrappedLoginChar123yearChar125DotpngRoute:
+    OgWrappedLoginChar123yearChar125DotpngRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

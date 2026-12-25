@@ -16,8 +16,10 @@ interface SeedUser {
 }
 
 interface SeedAccount {
+  createdAt?: number;
   email?: string | null;
   emailVerified?: boolean;
+  login?: string | null;
   provider?: "github" | "google";
   providerAccountId: string;
   userId: string;
@@ -41,6 +43,7 @@ interface SeedUsage {
   cacheCreationTokens?: number;
   cacheReadTokens?: number;
   costUsd?: number;
+  countedBy?: string;
   date: string;
   deviceId: string;
   inputTokens?: number;
@@ -90,8 +93,9 @@ function seedAccount(sqlite: DatabaseSync, account: SeedAccount): void {
   sqlite
     .prepare(
       `insert into user_accounts (
-        provider, provider_account_id, user_id, email, email_verified, created_at, updated_at
-      ) values (?, ?, ?, ?, ?, 0, 0)`,
+        provider, provider_account_id, user_id, email, email_verified, login, created_at,
+        updated_at
+      ) values (?, ?, ?, ?, ?, ?, ?, 0)`,
     )
     .run(
       account.provider ?? "github",
@@ -99,7 +103,15 @@ function seedAccount(sqlite: DatabaseSync, account: SeedAccount): void {
       account.userId,
       account.email ?? null,
       account.emailVerified === true ? 1 : 0,
+      account.login ?? null,
+      account.createdAt ?? 0,
     );
+}
+
+function seedLoginAlias(sqlite: DatabaseSync, login: string, userId: string, createdAt = 0): void {
+  sqlite
+    .prepare("insert into login_aliases (login, user_id, created_at) values (?, ?, ?)")
+    .run(login, userId, createdAt);
 }
 
 function seedSession(sqlite: DatabaseSync, id: string, userId: string): void {
@@ -147,8 +159,8 @@ function seedUsage(sqlite: DatabaseSync, usage: SeedUsage): void {
     .prepare(
       `insert into usage_days (
         device_id, user_id, date, source, model, input_tokens, output_tokens,
-        cache_creation_tokens, cache_read_tokens, total_tokens, cost_usd, synced_at
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        cache_creation_tokens, cache_read_tokens, total_tokens, cost_usd, counted_by, synced_at
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       usage.deviceId,
@@ -162,6 +174,7 @@ function seedUsage(sqlite: DatabaseSync, usage: SeedUsage): void {
       usage.cacheReadTokens ?? 0,
       usage.totalTokens ?? 0,
       usage.costUsd ?? 0,
+      usage.countedBy ?? null,
       usage.syncedAt ?? 0,
     );
 }
@@ -216,6 +229,7 @@ export {
   countRowsByUser,
   seedAccount,
   seedDevice,
+  seedLoginAlias,
   seedLoginRequest,
   seedRawBatch,
   seedSession,

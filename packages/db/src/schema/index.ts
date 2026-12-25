@@ -36,6 +36,35 @@ const users = sqliteTable(
   (table) => [uniqueIndex("users_login_unique").on(table.login)],
 );
 
+const privateBoards = sqliteTable(
+  "private_boards",
+  {
+    id: text("id").primaryKey().notNull(),
+    name: text("name").notNull(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    inviteCode: text("invite_code").notNull(),
+  },
+  (table) => [uniqueIndex("private_boards_code_unique").on(table.inviteCode)],
+);
+
+const boardMembers = sqliteTable(
+  "board_members",
+  {
+    boardId: text("board_id")
+      .notNull()
+      .references(() => privateBoards.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.boardId, table.userId] }),
+    index("board_members_user_idx").on(table.userId),
+  ],
+);
+
 const userAccounts = sqliteTable(
   "user_accounts",
   {
@@ -49,6 +78,12 @@ const userAccounts = sqliteTable(
     login: text("login"),
     name: text("name"),
     avatarUrl: text("avatar_url"),
+    /**
+     * When `login` was last confirmed against the provider (GitHub only): a
+     * sign-in, or the at-most-daily check that CLI syncs trigger. Claimed
+     * before the check runs, so concurrent syncs check once.
+     */
+    loginCheckedAt: integer("login_checked_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -57,6 +92,31 @@ const userAccounts = sqliteTable(
     index("user_accounts_user_idx").on(table.userId),
     index("user_accounts_email_idx").on(table.email),
   ],
+);
+
+/**
+ * Logins a user held before a rename (or a merged-away account's login).
+ * `login` is stored lowercased. An alias redirects to its owner's current
+ * profile and stays reserved for that owner: signup and renames never hand it
+ * to anyone else, and the owner may take it back. Only a user's five most
+ * recently held old logins are kept (renames and merges prune the rest, see
+ * MAX_LOGIN_ALIASES in the API), so nobody can reserve names without bound
+ * by renaming over and over. Migration triggers reject a
+ * `users.login` equal (case-insensitively) to another user's alias, so the
+ * database enforces the reservation even against a racing signup. Merges move
+ * aliases to the surviving user before deleting the other (the cascade only
+ * covers a user deleted outright).
+ */
+const loginAliases = sqliteTable(
+  "login_aliases",
+  {
+    login: text("login").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("login_aliases_user_idx").on(table.userId)],
 );
 
 /** id = sha256(token); the raw token lives only in the browser cookie. */
@@ -197,9 +257,13 @@ const devices = sqliteTable(
 
 /**
  * One row per (device, local day, agent, model); the sync endpoint upserts
- * on that key (last write wins). `date` is an opaque YYYY-MM-DD string in
- * the device's local time — zero-padded ISO compares lexicographically,
- * which is what the leaderboard window scans rely on.
+ * on that key. `date` is an opaque YYYY-MM-DD string in the device's local
+ * time — zero-padded ISO compares lexicographically, which is what the
+ * leaderboard window scans rely on. `counted_by` is the server parser
+ * version that produced the row: a re-sent (day, source) whose stored rows
+ * were all counted by the current parser for the same owner never comes back
+ * lower, since that means lost logs, not a correction. NULL (legacy rows, the
+ * structured sync path) never matches, so those days are always replaced.
  */
 const usageDays = sqliteTable(
   "usage_days",
@@ -215,6 +279,7 @@ const usageDays = sqliteTable(
     cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
     totalTokens: integer("total_tokens").notNull().default(0),
     costUsd: real("cost_usd").notNull().default(0),
+    countedBy: text("counted_by"),
     syncedAt: integer("synced_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [
@@ -287,6 +352,8 @@ const usageRawBatches = sqliteTable(
 
 type User = typeof users.$inferSelect;
 type NewUser = typeof users.$inferInsert;
+type LoginAlias = typeof loginAliases.$inferSelect;
+type NewLoginAlias = typeof loginAliases.$inferInsert;
 type UserAccount = typeof userAccounts.$inferSelect;
 type NewUserAccount = typeof userAccounts.$inferInsert;
 type Session = typeof sessions.$inferSelect;
@@ -305,9 +372,12 @@ type UsageRawBatch = typeof usageRawBatches.$inferSelect;
 type NewUsageRawBatch = typeof usageRawBatches.$inferInsert;
 
 export {
+  boardMembers,
+  privateBoards,
   cliLoginRequests,
   cliTokens,
   devices,
+  loginAliases,
   sessions,
   usageDays,
   usageRawBatches,
@@ -320,9 +390,11 @@ export type {
   CliLoginRequest,
   CliToken,
   Device,
+  LoginAlias,
   NewCliLoginRequest,
   NewCliToken,
   NewDevice,
+  NewLoginAlias,
   NewSession,
   NewUserAccount,
   NewUsageDay,

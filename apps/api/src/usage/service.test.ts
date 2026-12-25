@@ -17,6 +17,7 @@ import {
   type UsageRepositoryShape,
 } from "./service";
 import { RawUsageStorageError } from "./raw-store";
+import { PARSER_VERSION } from "./ccusage";
 
 const user = {
   avatarUrl: null,
@@ -83,6 +84,7 @@ function makeRepository(options: RepositoryOptions = {}) {
   const checkInDevice = vi.fn(() => Effect.succeed(undefined));
   const pruneChunk = vi.fn(() => Effect.succeed(undefined));
   const recordRejectedUsage = vi.fn(() => Effect.succeed(undefined));
+  const storedUsage = vi.fn(() => Effect.succeed([]));
   const upsertChunk = vi.fn(() => Effect.succeed(undefined));
   const touchDevice = vi.fn(() => Effect.succeed(undefined));
   const upsertSourceStats = vi.fn(() => Effect.succeed(undefined));
@@ -96,6 +98,7 @@ function makeRepository(options: RepositoryOptions = {}) {
     checkInDevice,
     pruneChunk,
     recordRejectedUsage,
+    storedUsage,
     touchDevice,
     upsertChunk,
     upsertRawReports,
@@ -328,7 +331,7 @@ describe("UsageService.ingestRaw", () => {
           ) as unknown as string,
           payloadBytes: JSON.stringify(rawReports[0]!.payload).length,
           payloadJson: JSON.stringify(rawReports[0]!.payload),
-          parserVersion: "ccusage-v20-raw-6",
+          parserVersion: PARSER_VERSION,
           reportKind: "daily",
           source: "codex",
         }),
@@ -339,7 +342,7 @@ describe("UsageService.ingestRaw", () => {
     expect(upsertChunk).toHaveBeenCalledWith(
       "user_123",
       "device_123",
-      [usageDay],
+      [{ ...usageDay, countedBy: PARSER_VERSION }],
       expect.any(Date),
     );
     expect(pruneChunk).toHaveBeenCalledWith(

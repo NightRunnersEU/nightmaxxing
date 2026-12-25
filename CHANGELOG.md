@@ -5,12 +5,28 @@ All notable changes to nightmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+Brings Nightmaxxing up to date with upstream tokenmaxxing `25b9746` (2026-12-21): CLI 0.7.11 plus
+the website changes after it. The upstream 0.7.7–0.7.11 entries below describe the CLI and server
+changes in detail.
+
 ### Added
 
+- Private, invite-only leaderboards, at `/leaderboard/private`.
+- Profiles have a time range and an agent filter, a GitHub link and an embeddable README card.
+- The leaderboard loads past rank 100 and has a "Find me" button. The agent filter and "This month"
+  still work, also across pages.
+- `/stats` is rebuilt around time ranges, models and agents.
+- Logins follow GitHub renames; old profile links redirect to the new login.
+- Wrapped, a year in review at `/<login>/wrapped/<year>`: a full-screen story over animated ASCII
+  scenes, with total tokens, API-equivalent spend, the biggest month, top models and agents, the
+  longest streak, the cache hit rate and a persona, and a card to restyle, download as a PNG (wide,
+  post or story) or share. Built on upstream's Recap player; the scenes are from
+  [ascii.rest](https://ascii.rest). Linked from profiles and a site banner in December and January.
 - The profile Agents section can rank agents by spend or by tokens.
 
 ### Changed
 
+- The monthly recap code moved to `lib/monthly-recap.ts`; its pages and links are unchanged.
 - `nightmaxxing stats` formats amounts like the website: "$1.2M" from a million, and values past
   a quadrillion show as a capped `>999T`.
 
@@ -68,6 +84,78 @@ entries below describe each change in detail.
   fnm/asdf/mise/nodenv on the service `PATH`, falling back to npx when bun cannot run ccusage, and
   clearer reasons when a scheduled sync fails.
 - Local filesystem paths are stripped from model names before they are stored.
+
+## 0.7.11 - 2026-12-15
+
+### Added
+
+- On Linux, `tokenmaxxing service install --backend manual` installs the self-updating
+  runner and prints the wrapper path. Schedule it every five minutes with cron, runit
+  or another scheduler. If a previous install left systemd units behind, run
+  `tokenmaxxing service uninstall` first ([#192](https://github.com/851-labs/tokenmaxxing/issues/192)).
+
+### Fixed
+
+- Linux service installation checks the systemd user manager before writing files.
+  Scheduled syncs skip scheduler repairs when systemd is unavailable or scheduling is manual.
+
+## 0.7.10 - 2026-12-15
+
+### Fixed
+
+- Sync requires ccusage 20.1.3 or newer. It recognizes Claude Agent turns stored in OpenCode's
+  `session_part` table and skips copied history in Oh My Pi (OMP) forks with a parent link.
+- Automatic sync rechecks OpenCode from November 26 and OMP from September 30, 2026 once per
+  device. For manual syncs, run `tokenmaxxing sync --sources opencode --since 2026-11-26` or
+  `tokenmaxxing sync --sources omp --since 2026-09-30` on the original device.
+
+### Server
+
+- Updated OpenCode and OMP reports can correct inflated daily totals. A day missing from the
+  report keeps its stored usage, since the local logs may have been deleted.
+- The API rejects implausible token counts and invalid model names. It also applies these
+  checks to previously stored days when devices resend them.
+- Rebuilding `/stats` now uses six database statements instead of 27 to prevent API outages
+  during refreshes.
+
+## 0.7.9 - 2026-11-15
+
+### Fixed
+
+- Usage sync now requires ccusage 20.0.49 or newer, so turns from OpenCode's Claude Agent
+  provider count once, under Claude. Older ccusage releases also counted them under OpenCode,
+  priced from the `opus` model alias, which roughly doubled that usage. Days already synced keep
+  the higher count until the server's parser version changes.
+
+### Server
+
+- A re-send no longer lowers usage when local logs went missing. The CLI re-sends the last 21 days,
+  and the server used to replace each re-sent day with the new count, so deleted or pruned logs
+  (or a narrower `CODEX_HOME`) erased usage that was already synced. Each stored row now records
+  the server parser version that counted it. A re-sent day counted by the same parser for the same
+  owner can gain usage but never comes back lower; only a new parser version re-counts lower. This
+  covers every CLI since 0.3 (the raw-report upload), so no CLI update is needed. On 2026-10-15 a
+  re-send cut a user's Oct 6 Codex usage to $0.09 after their archived Codex sessions were deleted.
+
+## 0.7.8 - 2026-10-16
+
+### Fixed
+
+- Codex usage from Codevisor now syncs. Codevisor runs Codex with its own home per harness profile
+  (`~/.codevisor/data/harness-profiles/codex/<profile>`), which ccusage never read. When
+  `CODEX_HOME` is unset, sync now reads `~/.codex` plus every Codevisor Codex profile that has
+  session logs, and scheduled syncs pick up changes there without a `service repair`. An explicit
+  `CODEX_HOME` still wins, except one naming only Codevisor profiles (Codevisor sets that on the
+  Codex sessions it launches), so syncing or installing the service from one of them no longer
+  narrows sync to that one profile.
+
+## 0.7.7 - 2026-10-14
+
+### Fixed
+
+- Codex usage sync now requires ccusage 20.0.33 or newer to read Zstandard-compressed
+  `.jsonl.zst` session logs. Scheduled syncs detect changes to compressed logs in active
+  sessions, archives, and custom `CODEX_HOME` locations instead of treating them as unchanged.
 
 ## 0.7.6 - 2026-10-02
 

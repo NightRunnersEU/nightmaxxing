@@ -1,7 +1,78 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { modelColor } from "../../../components/charts/model-colors";
-import { deriveProfileCharts, type DailyRange, type DailyRow } from "./profile-charts";
+import {
+  agentsBySpend,
+  deriveProfileCharts,
+  deriveProfileTrendCharts,
+  deriveWindowStats,
+  rowsForAgent,
+  type DailyRange,
+  type DailyRow,
+} from "./profile-charts";
+
+/** Rows as `groupBy=sourceModel` sends them: one per (date, model, agent). */
+function agentRow(date: string, source: string, key: string, spendUsd: number): DailyRow {
+  return { date, key, outputTokens: spendUsd, source, spendUsd, totalTokens: spendUsd * 10 };
+}
+
+describe("agent filter rows", () => {
+  const rows = [
+    agentRow("2026-06-19", "claude", "claude-opus-5-5", 8),
+    agentRow("2026-06-19", "opencode", "claude-opus-5-5", 2),
+    agentRow("2026-06-19", "opencode", "qwen3.8-27b", 1),
+    agentRow("2026-06-20", "codex", "gpt-6.1-sol", 8),
+    agentRow("2026-06-21", "codex", "gpt-6.1-sol", 3),
+  ];
+
+  it("lists the agents with usage, highest spend first, ties by tag", () => {
+    expect(agentsBySpend(rows)).toEqual(["codex", "claude", "opencode"]);
+    expect(
+      agentsBySpend([agentRow("2026-06-19", "pi", "m", 1), agentRow("2026-06-19", "amp", "m", 1)]),
+    ).toEqual(["amp", "pi"]);
+    // Rows without an agent (a response grouped by model only) offer nothing.
+    expect(
+      agentsBySpend([
+        { date: "2026-06-19", key: "m", outputTokens: 1, spendUsd: 1, totalTokens: 1 },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("sums every agent into one row per (date, model) when unfiltered", () => {
+    expect(rowsForAgent(rows, undefined)).toEqual([
+      {
+        date: "2026-06-19",
+        key: "claude-opus-5-5",
+        outputTokens: 10,
+        spendUsd: 10,
+        totalTokens: 100,
+      },
+      { date: "2026-06-19", key: "qwen3.8-27b", outputTokens: 1, spendUsd: 1, totalTokens: 10 },
+      { date: "2026-06-20", key: "gpt-6.1-sol", outputTokens: 8, spendUsd: 8, totalTokens: 80 },
+      { date: "2026-06-21", key: "gpt-6.1-sol", outputTokens: 3, spendUsd: 3, totalTokens: 30 },
+    ]);
+  });
+
+  it("keeps only the selected agent's rows, without the agent tag", () => {
+    expect(rowsForAgent(rows, "opencode")).toEqual([
+      { date: "2026-06-19", key: "claude-opus-5-5", outputTokens: 2, spendUsd: 2, totalTokens: 20 },
+      { date: "2026-06-19", key: "qwen3.8-27b", outputTokens: 1, spendUsd: 1, totalTokens: 10 },
+    ]);
+    // An agent with no rows in range (an old link) leaves the dashboard empty.
+    expect(rowsForAgent(rows, "goose")).toEqual([]);
+  });
+
+  it("ranks an agent's models against each other, not the whole profile", () => {
+    const range: DailyRange = { firstDate: "2026-06-19", lastDate: "2026-06-21" };
+
+    expect(deriveWindowStats(rowsForAgent(rows, undefined), range).topModel).toBe("gpt-6.1-sol");
+    expect(deriveWindowStats(rowsForAgent(rows, "opencode"), range)).toMatchObject({
+      activeDays: 1,
+      spendUsd: 3,
+      topModel: "claude-opus-5-5",
+    });
+  });
+});
 
 describe("deriveProfileCharts", () => {
   it("fills sparse usage rows across the server-provided chart range", () => {
@@ -36,8 +107,10 @@ describe("deriveProfileCharts", () => {
       ["2026-06-20", 0],
       ["2026-06-21", 0],
     ]);
-    expect(derived.months.map((month) => [month.month, month.value])).toEqual([["2026-06", 12]]);
-    expect(derived.tokenMonths.map((month) => [month.month, month.value])).toEqual([
+    expect(derived.monthlySpend.map((month) => [month.month, month.value])).toEqual([
+      ["2026-06", 12],
+    ]);
+    expect(derived.monthlyTokens.map((month) => [month.month, month.value])).toEqual([
       ["2026-06", 300],
     ]);
   });
@@ -67,32 +140,9 @@ describe("deriveProfileCharts", () => {
 
     const derived = deriveProfileCharts([], range);
 
-    const expectedMonths = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
-    expect(derived.months.map((month) => month.month)).toEqual(expectedMonths);
-    expect(derived.tokenMonths.map((month) => month.month)).toEqual(expectedMonths);
-  });
-
-  it("uses token totals and token-ranked model stacks for monthly tokens", () => {
-    const range: DailyRange = {
-      firstDate: "2026-06-21",
-      lastDate: "2026-06-21",
-    };
-    const rows: DailyRow[] = [
-      { date: "2026-06-21", key: "spend-heavy", outputTokens: 0, spendUsd: 20, totalTokens: 100 },
-      { date: "2026-06-21", key: "token-heavy", outputTokens: 0, spendUsd: 10, totalTokens: 500 },
-    ];
-
-    const derived = deriveProfileCharts(rows, range);
-
-    expect(
-      derived.tokenMonths[0]?.segments
-        .filter((segment) => segment.value > 0)
-        .map((segment) => [segment.series, segment.value]),
-    ).toEqual([
-      ["token-heavy", 500],
-      ["spend-heavy", 100],
-    ]);
-    expect(derived.tokenMonths[0]?.value).toBe(600);
+    const months = ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"];
+    expect(derived.monthlySpend.map((month) => month.month)).toEqual(months);
+    expect(derived.monthlyTokens.map((month) => month.month)).toEqual(months);
   });
 
   it("uses raw model names as separate series", () => {
@@ -121,6 +171,42 @@ describe("deriveProfileCharts", () => {
     ]);
   });
 
+  it("sums monthly tokens by model across years and fills months without usage", () => {
+    const range: DailyRange = { firstDate: "2025-12-01", lastDate: "2026-02-28" };
+    const rows: DailyRow[] = [
+      { ...dailyRow({ spendUsd: 10, key: "a", totalTokens: 100 }), date: "2025-12-01" },
+      { ...dailyRow({ spendUsd: 20, key: "a", totalTokens: 200 }), date: "2025-12-31" },
+      { ...dailyRow({ spendUsd: 5, key: "b", totalTokens: 400 }), date: "2025-12-31" },
+      { ...dailyRow({ spendUsd: 1, key: "b", totalTokens: 50 }), date: "2026-02-01" },
+    ];
+
+    const derived = deriveProfileCharts(rows, range);
+
+    expect(derived.monthlyTokens.map((month) => [month.month, month.value])).toEqual([
+      ["2025-12", 700],
+      ["2026-01", 0],
+      ["2026-02", 50],
+    ]);
+    expect(
+      derived.monthlyTokens.map((month) =>
+        month.segments.map((segment) => [segment.series, segment.value]),
+      ),
+    ).toEqual([
+      [
+        ["b", 400],
+        ["a", 300],
+      ],
+      [
+        ["b", 0],
+        ["a", 0],
+      ],
+      [
+        ["b", 50],
+        ["a", 0],
+      ],
+    ]);
+  });
+
   it("colors models by identity, the same as /stats, across every chart", () => {
     const range: DailyRange = { firstDate: "2026-06-21", lastDate: "2026-06-21" };
     const rows: DailyRow[] = [
@@ -133,10 +219,11 @@ describe("deriveProfileCharts", () => {
       ...derived.spend.legend,
       ...derived.tokens.legend,
       ...(derived.segmentsByDate.get("2026-06-21") ?? []),
-      ...(derived.months[0]?.segments ?? []),
+      ...(derived.monthlySpend[0]?.segments ?? []),
+      ...(derived.monthlyTokens[0]?.segments ?? []),
     ];
 
-    expect(segments).toHaveLength(8);
+    expect(segments).toHaveLength(10);
     for (const segment of segments) {
       expect(segment.color, segment.series).toBe(modelColor(segment.series));
     }
@@ -151,7 +238,7 @@ describe("deriveProfileCharts", () => {
       dailyRow({
         spendUsd: 11 - index,
         key: `model-${String(index + 1).padStart(2, "0")}`,
-        totalTokens: 110 - index * 10,
+        totalTokens: (index + 1) * 10,
       }),
     );
 
@@ -172,6 +259,22 @@ describe("deriveProfileCharts", () => {
     expect(
       derived.spend.days[0]?.segments.find((segment) => segment.series === "Other")?.value,
     ).toBe(3);
+    expect(derived.monthlyTokens[0]?.value).toBe(660);
+    expect(derived.monthlyTokens[0]?.segments.map((segment) => segment.series)).toEqual([
+      "model-11",
+      "model-10",
+      "model-09",
+      "model-08",
+      "model-07",
+      "model-06",
+      "model-05",
+      "model-04",
+      "model-03",
+      "Other",
+    ]);
+    expect(
+      derived.monthlyTokens[0]?.segments.find((segment) => segment.series === "Other")?.value,
+    ).toBe(30);
   });
 
   it("buckets spend by Monday-first weekday from the opaque date key", () => {
@@ -195,6 +298,79 @@ describe("deriveProfileCharts", () => {
       { color: expect.any(String), series: "claude-opus-4-8", value: 4 },
     ]);
     expect(derived.spendByDate.get("2026-06-21")).toBe(4);
+  });
+});
+
+describe("deriveProfileTrendCharts", () => {
+  const range: DailyRange = { firstDate: "2026-01-01", lastDate: "2026-11-03" };
+
+  it("keeps short timeframes daily", () => {
+    const month = deriveProfileTrendCharts([], range, "1m");
+    expect(month.bucketDays).toBe(1);
+    expect(month.spend.days).toHaveLength(30);
+
+    const trends = deriveProfileTrendCharts([], range, "2m");
+    expect(trends.bucketDays).toBe(1);
+    expect(trends.spend.days).toHaveLength(60);
+    expect(trends.spend.days.at(-1)).toMatchObject({ date: "2026-11-03", endDate: "2026-11-03" });
+  });
+
+  it("sums long timeframes into equal N-day bars ending on the last day", () => {
+    const rows = [
+      { ...dailyRow({ key: "claude-opus-5-5", spendUsd: 2, totalTokens: 20 }), date: "2026-11-03" },
+      { ...dailyRow({ key: "claude-opus-5-5", spendUsd: 3, totalTokens: 30 }), date: "2026-10-30" },
+      { ...dailyRow({ key: "gpt-5.5", spendUsd: 5, totalTokens: 50 }), date: "2026-10-29" },
+      { ...dailyRow({ key: "gpt-5.5", spendUsd: 100, totalTokens: 1 }), date: "2025-12-31" },
+    ];
+
+    const trends = deriveProfileTrendCharts(rows, range, "ytd");
+
+    // 307 days in at most 62 bars: 5-day bars, the oldest one partial.
+    expect(trends.bucketDays).toBe(5);
+    expect(trends.spend.days).toHaveLength(62);
+    expect(trends.spend.days.at(0)).toMatchObject({ date: "2026-01-01", endDate: "2026-01-02" });
+    expect(trends.spend.days.at(-1)).toMatchObject({
+      date: "2026-10-30",
+      endDate: "2026-11-03",
+      total: 5,
+    });
+    expect(trends.spend.days.at(-2)).toMatchObject({
+      date: "2026-10-25",
+      endDate: "2026-10-29",
+      total: 5,
+    });
+    // Rows outside the window never reach the bars or the legend.
+    expect(trends.spend.legend.map((entry) => [entry.series, entry.percent])).toEqual([
+      ["claude-opus-5-5", 50],
+      ["gpt-5.5", 50],
+    ]);
+  });
+});
+
+describe("deriveWindowStats", () => {
+  it("sums only the window's rows and ranks the top model by spend", () => {
+    const rows = [
+      { ...dailyRow({ key: "gpt-5.5", spendUsd: 100, totalTokens: 1_000 }), date: "2026-10-01" },
+      { ...dailyRow({ key: "claude-opus-5-5", spendUsd: 3, totalTokens: 30 }), date: "2026-11-02" },
+      { ...dailyRow({ key: "gpt-5.5", spendUsd: 2, totalTokens: 20 }), date: "2026-11-02" },
+      { ...dailyRow({ key: "gpt-5.5", spendUsd: 0, totalTokens: 0 }), date: "2026-11-03" },
+    ];
+
+    expect(deriveWindowStats(rows, { firstDate: "2026-11-01", lastDate: "2026-11-03" })).toEqual({
+      activeDays: 2,
+      spendUsd: 5,
+      topModel: "claude-opus-5-5",
+      totalTokens: 50,
+    });
+  });
+
+  it("reports no top model for a window without usage", () => {
+    expect(deriveWindowStats([], { firstDate: "2026-11-01", lastDate: "2026-11-03" })).toEqual({
+      activeDays: 0,
+      spendUsd: 0,
+      topModel: null,
+      totalTokens: 0,
+    });
   });
 });
 

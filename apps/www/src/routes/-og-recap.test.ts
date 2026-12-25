@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ogCacheKey, PREVIEW_CACHE_CONTROL } from "../lib/og-image";
 import type { OgR2Bucket } from "../lib/og-runtime";
-import { recapOgVersion, type RecapData } from "../lib/recap";
+import { recapOgVersion, type RecapData } from "../lib/monthly-recap";
 import { makeRecapOgImageHandler, recapOgScope } from "./og/recap/$login.{$month}[.]png";
 
 const JULY_PRIOR = new Uint8Array([137, 80, 78, 71, 1]);

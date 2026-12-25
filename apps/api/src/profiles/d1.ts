@@ -1,5 +1,5 @@
-import { usageDays, usageSourceStats, users } from "@nightmaxxing/db";
-import { and, asc, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { loginAliases, usageDays, usageSourceStats, userAccounts, users } from "@nightmaxxing/db";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Effect, Layer, Option } from "effect";
 
 import { DEFAULT_LEADERBOARD_METRIC } from "@nightmaxxing/api-contract";
@@ -8,6 +8,7 @@ import { Drizzle, firstRow } from "../database";
 import { authUserColumns, toAuthUser } from "../public-user";
 import { singleAggregateRow, sumOf, usageAggregates } from "../usage/aggregates";
 import { userRank } from "../usage/ranking";
+import { lastVisibleUsageDate } from "../usage/visible";
 import { makeProfilesService, ProfilesRepository, ProfilesService } from "./service";
 import { usageStreaks } from "./streaks";
 
@@ -17,22 +18,70 @@ const makeD1ProfilesRepository = Effect.fn("makeD1ProfilesRepository")(function*
   return ProfilesRepository.of({
     findUserByLogin: (login) =>
       Effect.gen(function* () {
+        // Logins are minted lowercase (slugifyLogin) and aliases are stored
+        // lowercased, so lowercasing the requested one makes lookups
+        // case-insensitive on the unique index and the alias key. A current
+        // login wins over an alias; the response carries the current login,
+        // which is how callers spot an old one.
+        const requested = login.toLowerCase();
         const rows = yield* database.use((db) =>
           db
-            .select({ shadowBannedAt: users.shadowBannedAt, user: authUserColumns })
+            .select({
+              // The oldest linked GitHub identity: the one signup took the
+              // login from. A subquery, so extra identities add no rows.
+              githubLogin: sql<string | null>`(
+                select ${userAccounts.login} from ${userAccounts}
+                where ${userAccounts.userId} = ${users.id} and ${userAccounts.provider} = 'github'
+                order by ${userAccounts.createdAt}, ${userAccounts.providerAccountId}
+                limit 1
+              )`,
+              shadowBannedAt: users.shadowBannedAt,
+              user: authUserColumns,
+            })
             .from(users)
-            // Logins are minted lowercase (slugifyLogin), so lowercasing the
-            // requested one makes lookups case-insensitive on the unique index.
-            .where(eq(users.login, login.toLowerCase()))
+            .where(
+              or(
+                eq(users.login, requested),
+                inArray(
+                  users.id,
+                  db
+                    .select({ userId: loginAliases.userId })
+                    .from(loginAliases)
+                    .where(eq(loginAliases.login, requested)),
+                ),
+              ),
+            )
+            .orderBy(desc(sql`${users.login} = ${requested}`))
             .limit(1),
         );
 
         return firstRow(rows).pipe(
           Option.map((row) => ({
+            githubLogin: row.githubLogin,
             shadowBanned: row.shadowBannedAt !== null,
             user: toAuthUser(row.user),
           })),
         );
+      }),
+    index: ({ after, limit, until }) =>
+      database.use((db) => {
+        const lastDate = lastVisibleUsageDate(db, { until });
+
+        // Walks users in login order on users_login_unique, one index seek
+        // into usage_days per user: never a scan of usage, never a ranking.
+        // A login is unique, so `after` resumes exactly past the last page.
+        return db
+          .select({ lastDate: sql<string>`${lastDate}`.as("last_date"), login: users.login })
+          .from(users)
+          .where(
+            and(
+              isNull(users.shadowBannedAt),
+              after === null ? undefined : gt(users.login, after),
+              isNotNull(lastDate),
+            ),
+          )
+          .orderBy(asc(users.login))
+          .limit(limit);
       }),
     leaderboardRank: (input) =>
       Effect.gen(function* () {
@@ -139,6 +188,32 @@ const makeD1ProfilesRepository = Effect.fn("makeD1ProfilesRepository")(function*
       }),
     daily: (userId, query) =>
       Effect.gen(function* () {
+        if (query.groupBy === "sourceModel") {
+          // One row per (date, agent, model): the profile page filters by
+          // agent in the browser and sums across agents for the whole view.
+          return yield* database.use((db) =>
+            db
+              .select({
+                date: usageDays.date,
+                key: usageDays.model,
+                outputTokens: usageAggregates.outputTokens(),
+                source: usageDays.source,
+                spendUsd: usageAggregates.spendUsd(),
+                totalTokens: usageAggregates.totalTokens(),
+              })
+              .from(usageDays)
+              .where(
+                and(
+                  eq(usageDays.userId, userId),
+                  gte(usageDays.date, query.since),
+                  lte(usageDays.date, query.until),
+                ),
+              )
+              .groupBy(usageDays.date, usageDays.model, usageDays.source)
+              .orderBy(asc(usageDays.date), asc(usageDays.model), asc(usageDays.source)),
+          );
+        }
+
         const key = query.groupBy === "source" ? usageDays.source : usageDays.model;
 
         const rows = yield* database.use((db) =>

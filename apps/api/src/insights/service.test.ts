@@ -72,11 +72,13 @@ function makeService(shadowBanned: boolean) {
           Effect.succeed(
             login === "target"
               ? Option.some({
+                  githubLogin: null,
                   shadowBanned,
                   user: { avatarUrl: null, id: targetId, login: "target", name: null },
                 })
               : Option.none(),
           ),
+        index: () => Effect.die("unused"),
         leaderboardRank: () => Effect.die("unused"),
         stats: () => Effect.die("unused"),
       }),

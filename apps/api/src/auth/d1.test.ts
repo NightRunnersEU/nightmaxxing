@@ -7,6 +7,7 @@ import {
   countRowsByUser,
   seedAccount,
   seedDevice,
+  seedLoginAlias,
   seedLoginRequest,
   seedRawBatch,
   seedSession,
@@ -60,7 +61,12 @@ describe("D1 mergeUsers", () => {
       userId: "source",
     });
     seedAccount(sqlite, { providerAccountId: "target-github", userId: "target" });
+    sqlite.exec(`
+      insert into private_boards (id, name, owner_id, invite_code) values ('board', 'Builders', 'source', 'code');
+      insert into board_members (board_id, user_id) values ('board', 'source');
+    `);
     seedSession(sqlite, "source-session", "source");
+    seedLoginAlias(sqlite, "source-old", "source");
     seedLoginRequest(sqlite, "source-login", "source");
     seedDevice(sqlite, { id: "source-device", userId: "source" });
     seedToken(sqlite, { deviceId: "source-device", id: "source-token", userId: "source" });
@@ -91,6 +97,21 @@ describe("D1 mergeUsers", () => {
     );
   }
 
+  it("preserves ownership when both accounts are in the same board", async () => {
+    database.sqlite.exec(
+      "insert into board_members (board_id, user_id) values ('board', 'target')",
+    );
+    const repository = await makeRepository();
+    await Effect.runPromise(
+      repository.mergeUsers({ sourceUserId: "source", targetUserId: "target" }),
+    );
+    expect(
+      database.sqlite
+        .prepare("select owner_id, user_id from private_boards join board_members on board_id = id")
+        .all(),
+    ).toEqual([{ owner_id: "target", user_id: "target" }]);
+  });
+
   it("moves every user-owned row to the target and deletes the source", async () => {
     const before = countRowsByUser(database.sqlite, "source");
     const repository = await makeRepository();
@@ -108,8 +129,20 @@ describe("D1 mergeUsers", () => {
     expect(Object.values(before).every((count) => count > 0)).toBe(true);
     expect(countRowsByUser(database.sqlite, "source")).toEqual(mapValues(before, () => 0));
     expect(countRowsByUser(database.sqlite, "target")).toEqual(
-      mapValues(before, (count, table) => count + (table === "user_accounts" ? 1 : 0)),
+      // The target keeps its own account and gains the source's login as an alias.
+      mapValues(
+        before,
+        (count, table) => count + (table === "user_accounts" || table === "login_aliases" ? 1 : 0),
+      ),
     );
+    expect(
+      database.sqlite
+        .prepare("select login, user_id as userId from login_aliases order by login")
+        .all(),
+    ).toEqual([
+      { login: "source", userId: "target" },
+      { login: "source-old", userId: "target" },
+    ]);
     expect(countRowsByUser(database.sqlite, "bystander")).toMatchObject({
       devices: 1,
       usage_days: 1,
@@ -206,6 +239,80 @@ describe("D1 listLoginsLike", () => {
     const logins = await Effect.runPromise(repository.listLoginsLike("alex"));
 
     expect(logins.toSorted()).toEqual(["Alex", "alex-2"]);
+  });
+});
+
+describe("D1 profile fields on sign-in", () => {
+  let database: TestDatabase;
+
+  const github = {
+    avatarUrl: "https://avatars.example/old.png",
+    email: null,
+    emailVerified: false,
+    login: "alex",
+    name: "Alex",
+    provider: "github",
+    providerAccountId: "1001",
+  } as const;
+
+  beforeEach(() => {
+    database = makeTestDatabase();
+    seedUser(database.sqlite, { id: "alex", login: "alex" });
+  });
+
+  afterEach(() => database.close());
+
+  function makeRepository() {
+    return buildService(
+      AuthRepository,
+      AuthRepositoryLive.pipe(Layer.provide(database.drizzleLayer)),
+    );
+  }
+
+  it("follows a new GitHub avatar and display name", async () => {
+    const repository = await makeRepository();
+    await Effect.runPromise(repository.linkAccount("alex", github));
+
+    const user = await Effect.runPromise(
+      repository.linkAccount("alex", {
+        ...github,
+        avatarUrl: "https://avatars.example/new.png",
+        name: "Alex Dev",
+      }),
+    );
+
+    expect(user).toMatchObject({ avatarUrl: "https://avatars.example/new.png", name: "Alex Dev" });
+  });
+
+  it("keeps values that came from another provider", async () => {
+    const repository = await makeRepository();
+    await Effect.runPromise(
+      repository.linkAccount("alex", {
+        ...github,
+        avatarUrl: "https://google.example/me.png",
+        login: null,
+        name: "Alex G",
+        provider: "google",
+        providerAccountId: "g-1",
+      }),
+    );
+
+    const user = await Effect.runPromise(repository.linkAccount("alex", github));
+    const again = await Effect.runPromise(
+      repository.linkAccount("alex", { ...github, name: "Alex Dev" }),
+    );
+
+    expect(user).toMatchObject({ avatarUrl: "https://google.example/me.png", name: "Alex G" });
+    expect(again).toMatchObject({ avatarUrl: "https://google.example/me.png", name: "Alex G" });
+  });
+
+  it("keeps the stored name when GitHub clears it", async () => {
+    const repository = await makeRepository();
+    await Effect.runPromise(repository.linkAccount("alex", github));
+
+    const user = await Effect.runPromise(repository.linkAccount("alex", { ...github, name: null }));
+
+    expect(user.name).toBe("Alex");
   });
 });
 

@@ -1,5 +1,5 @@
 import { usageDays, users } from "@nightmaxxing/db";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, gt, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import type { LeaderboardMetric, LeaderboardWindow } from "@nightmaxxing/api-contract";
@@ -63,8 +63,15 @@ function rankedUsers(db: DrizzleD1Database, { metric, since, source, until }: Ra
     .as("ranked_users");
 }
 
-/** The first `limit` ranked users with their public identity, best first. */
-function topUsers(db: DrizzleD1Database, options: RankingOptions & { limit: number }) {
+/**
+ * Up to `limit` ranked users after the first `offset` ranks (default 0), with
+ * their public identity, best first. Ranks are unique and gapless, so paging
+ * by rank keeps them continuous across pages.
+ */
+function topUsers(
+  db: DrizzleD1Database,
+  options: RankingOptions & { limit: number; offset?: number },
+) {
   const ranked = rankedUsers(db, options);
 
   return db
@@ -78,6 +85,7 @@ function topUsers(db: DrizzleD1Database, options: RankingOptions & { limit: numb
     })
     .from(ranked)
     .innerJoin(users, eq(ranked.userId, users.id))
+    .where(gt(ranked.rank, options.offset ?? 0))
     .orderBy(asc(ranked.rank))
     .limit(options.limit);
 }
@@ -93,6 +101,26 @@ function userRank(db: DrizzleD1Database, options: RankingOptions & { userId: str
     .limit(1);
 }
 
-export { leaderboardWindowStart, rankedUsers, topUsers, userRank };
+/**
+ * How many users the ranking holds, and one user's rank in it (null when they
+ * have no visible usage in the window, or no user is given), in one pass.
+ */
+function rankingSummary(
+  db: DrizzleD1Database,
+  options: RankingOptions & { userId: string | null },
+) {
+  const ranked = rankedUsers(db, options);
+
+  return db
+    .select({
+      total: sql<number>`count(*)`.mapWith(Number),
+      userRank: sql<
+        number | null
+      >`max(case when ${ranked.userId} = ${options.userId} then ${ranked.rank} end)`,
+    })
+    .from(ranked);
+}
+
+export { leaderboardWindowStart, rankedUsers, rankingSummary, topUsers, userRank };
 
 export type { RankingOptions };

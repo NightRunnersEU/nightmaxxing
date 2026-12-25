@@ -1,157 +1,357 @@
-import { MIN_USAGE_DATE_KEY, utcDayKey } from "@nightmaxxing/api-contract";
-import type { ProfileIdentityResponse, ProfileInsightsResponse } from "@nightmaxxing/api-contract";
+import type { ProfileDailyResponse, ProfileIdentityResponse } from "@nightmaxxing/api-contract";
 
+import { assignModelColors } from "../components/charts/model-colors";
 import { agentLabel } from "./agents";
-import { formatInteger, formatMonthLong, formatTokens, formatUsd, percentOf } from "./format";
-import { ogFingerprint, type OgMetric } from "./og";
-import { SITE_ORIGIN } from "./site";
+import { dayNumber, weekdaySundayFirst } from "./dates";
 
-/**
- * Monthly recaps (Nightmaxxing): one calendar month of a profile's usage,
- * shared as a page and an Open Graph card. Months are opaque `YYYY-MM` keys
- * handled with string arithmetic, like the usage day keys they bound.
- */
+const MONTHS_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
 
-type ProfileInsights = typeof ProfileInsightsResponse.Type;
-type ProfileIdentity = typeof ProfileIdentityResponse.Type;
+const WEEKDAYS_SUNDAY_FIRST = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
 
-/** The first month any usage can fall in. */
-const FIRST_RECAP_MONTH = MIN_USAGE_DATE_KEY.slice(0, 7);
-const MONTH_KEY = /^(\d{4})-(0[1-9]|1[0-2])$/;
-
-interface RecapData {
-  identity: ProfileIdentity;
-  insights: ProfileInsights;
-  month: string;
+interface MonthComparison {
+  peak: number;
+  from: number;
+  to: number;
+  tokens: number;
 }
 
-interface RecapFigures {
-  activeDays: number;
-  /** Percentage (0–100) of prompt tokens read from cache; null without prompts. */
-  cacheHitRate: number | null;
-  longestStreakDays: number;
-  peakDay: ProfileInsights["peakDay"];
-  spendRank: number | null;
+interface ModelRun {
+  model: string;
+  from: number;
+  to: number;
+}
+
+interface Streak {
+  start: string;
+  end: string;
+  days: number;
+  tokens: number;
+}
+
+interface RecapModelRow {
+  color: string;
+  model: string;
+  sharePct: number;
   spendUsd: number;
-  topAgent: string | null;
-  topModel: string | null;
   totalTokens: number;
 }
 
-/** The current UTC month, the latest month a recap exists for. */
-function currentRecapMonth(now: Date): string {
-  return utcDayKey(now).slice(0, 7);
+interface RecapAgentRow {
+  label: string;
+  sharePct: number;
+  source: string;
+  totalTokens: number;
 }
 
-/** A well-formed month between the first usage month and the current UTC month. */
-function isRecapMonth(month: string, now: Date): boolean {
-  return MONTH_KEY.test(month) && month >= FIRST_RECAP_MONTH && month <= currentRecapMonth(now);
+interface RecapDailyPoint {
+  date: string;
+  totalTokens: number;
+  totalUsd: number;
 }
 
-/** `month` moved by `delta` months, e.g. `shiftMonth("2026-01", -1)` is "2025-12". */
-function shiftMonth(month: string, delta: number): string {
-  const index = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + delta;
-  const year = Math.floor(index / 12);
-  const monthNumber = index - year * 12 + 1;
-
-  return `${String(year).padStart(4, "0")}-${String(monthNumber).padStart(2, "0")}`;
+interface RecapSummary {
+  activeDays: number;
+  agents: RecapAgentRow[];
+  avatarUrl: string | null;
+  monthComparison: MonthComparison | null;
+  monthlyTokens: number[];
+  monthlySpend: number[];
+  peakSpendMonths: number[];
+  modelCount: number;
+  modelRuns: (ModelRun & { color: string })[];
+  topModelChanges: number;
+  multiAgentDays: number;
+  halfwayDate: string | null;
+  streak: Streak | null;
+  dailySeries: RecapDailyPoint[];
+  daysInYear: number;
+  inputAndCacheTokens: number;
+  leaderboardRank: number | null;
+  login: string;
+  longestStreakDays: number;
+  models: RecapModelRow[];
+  /** The top models by tokens, with token shares: for views that hide spend. */
+  modelsByTokens: RecapModelRow[];
+  outputTokens: number;
+  topSpendDays: RecapDailyPoint[];
+  totalSpendUsd: number;
+  totalTokens: number;
+  year: number;
 }
 
-function daysInMonth(month: string): number {
-  const year = Number(month.slice(0, 4));
-  const monthNumber = Number(month.slice(5, 7));
-  if (monthNumber === 2) {
-    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-    return leap ? 29 : 28;
+/** Deterministic 5x5 mirrored identicon fallback when a user has no avatarUrl. */
+function getIdenticonGrid(handle: string): boolean[][] {
+  let hash = 2_166_136_261;
+  for (let index = 0; index < handle.length; index += 1) {
+    hash ^= handle.charCodeAt(index);
+    hash = Math.imul(hash, 16_777_619);
+  }
+  const bits = hash >>> 0;
+  const grid: boolean[][] = [];
+  for (let row = 0; row < 5; row += 1) {
+    const line: boolean[] = [];
+    for (let col = 0; col < 5; col += 1) {
+      const mirrored = col < 3 ? col : 4 - col;
+      const bitIndex = (row * 3 + mirrored) % 24;
+      line.push(((bits >>> bitIndex) & 1) === 1);
+    }
+    grid.push(line);
+  }
+  if (grid.every((row) => row.every((cell) => !cell))) {
+    const centerRow = grid[2];
+    if (centerRow !== undefined) {
+      centerRow[2] = true;
+    }
   }
 
-  return [4, 6, 9, 11].includes(monthNumber) ? 30 : 31;
+  return grid;
 }
 
-/** Inclusive day-key bounds of a month, as the insights endpoint takes them. */
-function monthBounds(month: string): { since: string; until: string } {
-  return { since: `${month}-01`, until: `${month}-${String(daysInMonth(month)).padStart(2, "0")}` };
+/** Formats an opaque YYYY-MM-DD key as "Sunday, July 26" without Date timezone drift. */
+function formatFullDayLabel(date: string): string {
+  const monthIdx = Number(date.slice(5, 7)) - 1;
+  const day = Number(date.slice(8, 10));
+  const weekday = WEEKDAYS_SUNDAY_FIRST[weekdaySundayFirst(date)] ?? "";
+  const month = MONTHS_LONG[monthIdx] ?? "";
+
+  return `${weekday}, ${month} ${day}`;
 }
 
-function recapFigures(insights: ProfileInsights): RecapFigures {
-  const { totals } = insights;
-  const promptTokens = totals.inputTokens + totals.cacheCreationTokens + totals.cacheReadTokens;
-  const topAgent = insights.agents[0];
+/** Keep the earliest run on a tie, even if the later one used more tokens. */
+function longestStreak(series: readonly RecapDailyPoint[]): Streak | null {
+  let best: Streak | null = null;
+  let run: Streak | null = null;
+  for (const { date, totalTokens } of series) {
+    if (!run || dayNumber(date) !== dayNumber(run.end) + 1) {
+      run = { start: date, end: date, days: 0, tokens: 0 };
+    }
+    run.end = date;
+    run.days++;
+    run.tokens += totalTokens;
+    if (!best || run.days > best.days) best = run;
+  }
+  return best;
+}
+
+/** Compare the peak with the longest opening stretch it beat, or the runner-up. */
+function compareMonths(totals: readonly number[]): MonthComparison | null {
+  const active = totals.flatMap((value, i) => (value > 0 ? [i] : []));
+  const [peak, second] = [...active].sort((a, b) => totals[b]! - totals[a]!);
+  if (peak === undefined || second === undefined) return null;
+  const from = active[0]!;
+  let tokens = 0;
+  let to = from;
+  for (const index of active) {
+    const sum = tokens + totals[index]!;
+    if (index === peak || sum >= totals[peak]!) break;
+    tokens = sum;
+    to = index;
+  }
+  return to > from
+    ? { peak, from, to, tokens }
+    : { peak, from: second, to: second, tokens: totals[second]! };
+}
+
+/** A missing month interrupts a run. Break ties by model name. */
+function monthlyLeaders(months: readonly Map<string, number>[]) {
+  const runs: ModelRun[] = [];
+  months.forEach((counts, index) => {
+    const winner = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0];
+    if (!winner) return;
+    const model = winner[0];
+    const previous = runs.at(-1);
+    if (previous?.model === model && previous.to === index - 1) previous.to = index;
+    else runs.push({ model, from: index, to: index });
+  });
+  return runs;
+}
+
+/** The signed-in viewer and their daily rows and rank for the Recap year. */
+function buildRecapSummary(
+  viewer: ProfileIdentityResponse,
+  daily: ProfileDailyResponse,
+  year: number,
+): RecapSummary {
+  const yearPrefix = `${year}-`;
+  // Rows without tokens can still carry a cost; keeping those makes these totals
+  // match the profile and the insights endpoint (Nightmaxxing).
+  const rows = daily.days.filter(
+    (row) => row.date.startsWith(yearPrefix) && (row.totalTokens > 0 || row.spendUsd > 0),
+  );
+
+  let totalSpendUsd = 0;
+  let totalTokens = 0;
+  let outputTokens = 0;
+
+  const monthlyTokens = Array<number>(12).fill(0);
+  const monthlySpend = Array<number>(12).fill(0);
+  const monthlyModels = Array.from({ length: 12 }, () => new Map<string, number>());
+
+  const byModel = new Map<string, { spendUsd: number; totalTokens: number }>();
+  const byAgent = new Map<string, number>();
+  const byDate = new Map<string, { agents: Set<string>; totalTokens: number; totalUsd: number }>();
+
+  for (const row of rows) {
+    totalSpendUsd += row.spendUsd;
+    totalTokens += row.totalTokens;
+    outputTokens += row.outputTokens;
+
+    const monthIdx = Number(row.date.slice(5, 7)) - 1;
+    if (monthIdx >= 0 && monthIdx < 12) {
+      monthlyTokens[monthIdx] = monthlyTokens[monthIdx]! + row.totalTokens;
+      monthlySpend[monthIdx] = monthlySpend[monthIdx]! + row.spendUsd;
+      const counts = monthlyModels[monthIdx]!;
+      // Months are led by tokens, so a row with only a cost can't lead one.
+      if (row.totalTokens > 0) {
+        counts.set(row.key, (counts.get(row.key) ?? 0) + row.totalTokens);
+      }
+    }
+
+    const modelEntry = byModel.get(row.key) ?? { spendUsd: 0, totalTokens: 0 };
+    modelEntry.spendUsd += row.spendUsd;
+    modelEntry.totalTokens += row.totalTokens;
+    byModel.set(row.key, modelEntry);
+
+    const source = row.source ?? "unknown";
+    byAgent.set(source, (byAgent.get(source) ?? 0) + row.totalTokens);
+
+    const dayEntry = byDate.get(row.date) ?? {
+      agents: new Set<string>(),
+      totalTokens: 0,
+      totalUsd: 0,
+    };
+    dayEntry.agents.add(source);
+    dayEntry.totalUsd += row.spendUsd;
+    dayEntry.totalTokens += row.totalTokens;
+    byDate.set(row.date, dayEntry);
+  }
+
+  const sortedModels = [...byModel.entries()].sort(
+    (a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens,
+  );
+  const topModelNames = sortedModels.slice(0, 9).map(([name]) => name);
+  const tokenRanked = [...byModel.entries()]
+    .sort((a, b) => b[1].totalTokens - a[1].totalTokens || b[1].spendUsd - a[1].spendUsd)
+    .slice(0, 5);
+  const leaders = monthlyLeaders(monthlyModels);
+  // The recap shows the monthly winners together with the top model by spend.
+  const colorMap = assignModelColors([
+    topModelNames,
+    [...leaders.map((run) => run.model), ...topModelNames.slice(0, 1)],
+    tokenRanked.map(([name]) => name),
+  ]);
+  const modelRuns = leaders.map((run) => ({ ...run, color: colorMap.get(run.model) ?? "#8b919c" }));
+
+  const models: RecapModelRow[] = sortedModels.slice(0, 5).map(([model, stats]) => ({
+    color: colorMap.get(model) ?? "#8b919c",
+    model,
+    sharePct: totalSpendUsd > 0 ? (stats.spendUsd / totalSpendUsd) * 100 : 0,
+    spendUsd: stats.spendUsd,
+    totalTokens: stats.totalTokens,
+  }));
+
+  const modelsByTokens: RecapModelRow[] = tokenRanked.map(([model, stats]) => ({
+    color: colorMap.get(model) ?? "#8b919c",
+    model,
+    sharePct: totalTokens > 0 ? (stats.totalTokens / totalTokens) * 100 : 0,
+    spendUsd: stats.spendUsd,
+    totalTokens: stats.totalTokens,
+  }));
+
+  const agents: RecapAgentRow[] = [...byAgent.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([source, tokens]) => ({
+      label: agentLabel(source),
+      sharePct: totalTokens > 0 ? (tokens / totalTokens) * 100 : 0,
+      source,
+      totalTokens: tokens,
+    }));
+
+  const sortedDates = [...byDate.keys()].sort();
+  const dailySeries: RecapDailyPoint[] = sortedDates.map((date) => {
+    const entry = byDate.get(date)!;
+    return {
+      date,
+      totalTokens: entry.totalTokens,
+      totalUsd: entry.totalUsd,
+    };
+  });
+
+  // The daily series stays chronological for the streak and cumulative chart.
+  const topSpendDays = dailySeries
+    .filter((day) => day.totalUsd > 0)
+    .sort((a, b) => b.totalUsd - a.totalUsd)
+    .slice(0, 3);
+  const peakSpend = Math.max(...monthlySpend);
+  const peakSpendMonths = monthlySpend.flatMap((spend, index) =>
+    spend > 0 && spend === peakSpend ? [index] : [],
+  );
+
+  const streak = longestStreak(dailySeries);
+  // A gap breaks a run, but only a different winner counts as a change.
+  const topModelChanges = modelRuns.filter(
+    (run, i) => i > 0 && run.model !== modelRuns[i - 1]?.model,
+  ).length;
+  let cumulative = 0;
+  const halfwayDate =
+    totalTokens === 0
+      ? null
+      : (dailySeries.find((day) => {
+          cumulative += day.totalTokens;
+          return cumulative >= totalTokens / 2;
+        })?.date ?? null);
 
   return {
-    activeDays: totals.activeDays,
-    cacheHitRate: promptTokens === 0 ? null : percentOf(totals.cacheReadTokens, promptTokens),
-    longestStreakDays: insights.longestStreakDays,
-    peakDay: insights.peakDay,
-    spendRank: insights.spendRank,
-    spendUsd: totals.spendUsd,
-    topAgent: topAgent === undefined ? null : agentLabel(topAgent.source),
-    topModel: insights.topModel?.model ?? null,
-    totalTokens: totals.totalTokens,
+    activeDays: sortedDates.length,
+    agents,
+    avatarUrl: viewer.avatarUrl,
+    monthComparison: compareMonths(monthlyTokens),
+    monthlyTokens,
+    monthlySpend,
+    peakSpendMonths,
+    modelCount: byModel.size,
+    modelRuns,
+    topModelChanges,
+    multiAgentDays: [...byDate.values()].filter((day) => day.agents.size > 1).length,
+    halfwayDate,
+    streak,
+    dailySeries,
+    daysInYear: dayNumber(`${year + 1}-01-01`) - dayNumber(`${year}-01-01`),
+    inputAndCacheTokens: Math.max(0, totalTokens - outputTokens),
+    leaderboardRank: daily.leaderboardRank ?? null,
+    login: viewer.login,
+    longestStreakDays: streak?.days ?? 0,
+    models,
+    modelsByTokens,
+    outputTokens,
+    topSpendDays,
+    totalSpendUsd,
+    totalTokens,
+    year,
   };
 }
 
-function recapPath(login: string, month: string): string {
-  return `/${encodeURIComponent(login)}/recap/${month}`;
-}
+export { buildRecapSummary, formatFullDayLabel, getIdenticonGrid, MONTHS_LONG };
 
-function recapUrl(login: string, month: string, origin = SITE_ORIGIN): string {
-  return new URL(recapPath(login, month), origin).toString();
-}
-
-function recapTitle(login: string, month: string): string {
-  return `${login}'s ${formatMonthLong(month)} recap`;
-}
-
-/** The six figures the recap card shows, formatted as it shows them. */
-function recapOgMetrics(insights: ProfileInsights): (OgMetric & { name?: true })[] {
-  const figures = recapFigures(insights);
-  return [
-    { label: "Spend", value: formatUsd(figures.spendUsd) },
-    { label: "Tokens", value: formatTokens(figures.totalTokens) },
-    { label: "Active days", value: formatInteger(figures.activeDays) },
-    {
-      label: "Rank by spend",
-      value: figures.spendRank === null ? "—" : `#${formatInteger(figures.spendRank)}`,
-    },
-    // Names run longer than figures; the card sets them one step smaller.
-    { label: "Top model", name: true, value: figures.topModel ?? "—" },
-    { label: "Top agent", name: true, value: figures.topAgent ?? "—" },
-  ];
-}
-
-/** Fingerprint of the recap card as it renders: the R2 key and `?v=` (see ogFingerprint). */
-function recapOgVersion({ identity, insights, month }: RecapData): string {
-  const rendered = [
-    identity.login,
-    identity.avatarUrl ?? "",
-    month,
-    ...recapOgMetrics(insights).map((metric) => metric.value),
-  ];
-  return `recap-${month}-${ogFingerprint(rendered)}`;
-}
-
-function recapOgImageUrl(data: RecapData, origin = SITE_ORIGIN): string {
-  const path = `/og/recap/${encodeURIComponent(data.identity.login)}/${data.month}.png`;
-  const url = new URL(path, origin);
-  url.searchParams.set("v", recapOgVersion(data));
-
-  return url.toString();
-}
-
-export {
-  currentRecapMonth,
-  FIRST_RECAP_MONTH,
-  isRecapMonth,
-  monthBounds,
-  recapFigures,
-  recapOgImageUrl,
-  recapOgMetrics,
-  recapOgVersion,
-  recapPath,
-  recapTitle,
-  recapUrl,
-  shiftMonth,
-};
-
-export type { RecapData, RecapFigures };
+export type { RecapAgentRow, RecapDailyPoint, RecapModelRow, RecapSummary };
