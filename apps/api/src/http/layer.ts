@@ -373,10 +373,11 @@ const leaderboardHandlers = HttpApiBuilder.group(NightmaxxingApi, "leaderboard",
 );
 
 /** The signed-in viewer's id, if any — owners still see their own
- * shadow-banned profile. */
+ * shadow-banned profile, on the website and with their CLI token
+ * (`nightmaxxing stats` and `recap`). */
 const viewerUserId = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const viewer = yield* resolveViewer(sessionTokenFrom(request), { allowCliToken: false }).pipe(
+  const viewer = yield* resolveViewer(sessionTokenFrom(request), { allowCliToken: true }).pipe(
     // Public reads degrade to the anonymous view rather than failing.
     Effect.catchTag("CredentialLookupFailed", ({ defect }) =>
       Effect.logWarning("viewer lookup failed; serving the anonymous view", defect).pipe(

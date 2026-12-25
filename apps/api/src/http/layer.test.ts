@@ -23,7 +23,7 @@ import { ServicesLive } from "../services";
 import { StatsService } from "../stats/service";
 import { makeTestApp, TEST_CORS_ORIGIN, type TestApp } from "../testing/http";
 import { makeFakeRateLimiter } from "../testing/rate-limiter";
-import { seedSession, seedUsage, seedUser } from "../testing/seed";
+import { seedSession, seedToken, seedUsage, seedUser } from "../testing/seed";
 import { makeTestDatabase, type TestDatabase } from "../testing/sqlite-d1";
 import { TokensService } from "../tokens/service";
 import { RawUsageObjectStore } from "../usage/raw-store";
@@ -894,6 +894,35 @@ describe("api wiring over real services", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ user: { login: "alex" } });
+  });
+
+  it("shows a hidden profile to its owner's CLI token, and to nobody else", async () => {
+    const { sqlite } = database;
+    seedUser(sqlite, { id: "hidden", shadowBannedAt: 1, shadowBannedByUserId: "admin" });
+    seedUsage(sqlite, { date: "2026-01-02", deviceId: "h", totalTokens: 5, userId: "hidden" });
+    const seedCliToken = async (rawToken: string, userId: string, revokedAt: number | null) => {
+      const tokenHash = `sha256:${await Effect.runPromise(sha256Hex(rawToken))}`;
+      seedToken(sqlite, { id: rawToken, revokedAt, tokenHash, userId });
+    };
+    await seedCliToken("tmx_owner", "hidden", null);
+    await seedCliToken("tmx_revoked", "hidden", 1);
+    await seedCliToken("tmx_other", "user_1", null);
+
+    const statuses = async (headers: Record<string, string>) => {
+      const responses = await Promise.all(
+        ["", "/daily?groupBy=sourceModel", "/insights"].map((path) =>
+          serve(fetch, apiRequest(`/profiles/hidden${path}`, headers)),
+        ),
+      );
+      return responses.map((response) => response.status);
+    };
+
+    expect(await statuses({ authorization: "Bearer tmx_owner" })).toEqual([200, 200, 200]);
+    expect(await statuses({ authorization: "Bearer tmx_other" })).toEqual([404, 404, 404]);
+    expect(await statuses({ authorization: "Bearer tmx_revoked" })).toEqual([404, 404, 404]);
+    expect(await statuses({})).toEqual([404, 404, 404]);
+    const own = apiRequest("/profiles/hidden", { authorization: "Bearer tmx_owner" });
+    expect((await serve(fetch, own)).headers.get("cache-control")).toBe("private, no-store");
   });
 
   it("optionally ranks spend over the requested calendar year using visible users", async () => {
