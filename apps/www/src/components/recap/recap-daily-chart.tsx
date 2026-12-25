@@ -26,9 +26,9 @@ function RecapDailyChart({ days }: { days: readonly RecapDailyPoint[] }) {
               {formatUsd(day.totalUsd)}
             </span>
           </div>
-          <div className="mt-2.5 h-3 bg-foreground/[0.08]" aria-hidden>
+          <div className="wr-blocks mt-2.5 h-3 bg-border" aria-hidden>
             <div
-              className={`tm-grow-x h-full ${day.totalUsd === peak ? "bg-accent" : "bg-foreground/45"}`}
+              className={`tm-grow-x h-full ${day.totalUsd === peak ? "bg-accent" : "bg-accent/60"}`}
               style={{ width: `${(100 * day.totalUsd) / peak}%`, minWidth: 2 }}
             />
           </div>

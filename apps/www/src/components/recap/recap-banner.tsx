@@ -1,52 +1,57 @@
-import { Play, X } from "@phosphor-icons/react/ssr";
+import { X } from "@phosphor-icons/react/ssr";
+import { Link } from "@tanstack/react-router";
+import type { CSSProperties } from "react";
+
+import { SCENES } from "../wrapped/scenes";
 
 interface RecapBannerProps {
+  login: string;
   onDismiss: () => void;
-  onPlay: () => void;
   year: number;
 }
 
-/**
- * Compact site-wide banner that launches the Recap story.
- * Zero infinite animations, zero logo duplication; subtle right-side ember wash
- * that brightens gently on hover.
- */
-function RecapBanner({ onDismiss, onPlay, year }: RecapBannerProps) {
+const BANNER_SCENE = "aurora-fjord";
+
+/** Compact site-wide strip that leads to the viewer's Wrapped, over a still slice of a scene. */
+function RecapBanner({ login, onDismiss, year }: RecapBannerProps) {
+  const scene = SCENES[BANNER_SCENE];
+
   return (
     <div
-      className="tm-banner border-b border-border"
+      aria-label={`${year} Wrapped`}
+      className="wr-dark tm-banner border-b border-border"
       role="region"
-      aria-label={`Nightmaxxing Recap ${year}`}
+      style={
+        { "--accent": scene.accent, "--banner-still": `url("${scene.still}")` } as CSSProperties
+      }
     >
       <div className="relative mx-4 flex h-11 max-w-5xl items-center justify-between gap-3 overflow-hidden border-x border-border px-4 lg:mx-auto">
-        <div className="tm-banner-beam" aria-hidden="true" />
-
-        <button
-          type="button"
-          onClick={onPlay}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        <div aria-hidden="true" className="tm-banner-beam" />
+        <Link
+          className="flex min-w-0 flex-1 items-center gap-3 text-xs font-semibold"
+          params={{ user: login, year: String(year) }}
+          to="/$user/wrapped/$year"
         >
-          <span className="shrink-0 text-xs font-semibold text-recap-accent">{year} Recap</span>
-        </button>
-
+          <span className="shrink-0 text-accent">&gt;_ {year} Wrapped</span>
+          <span className="truncate text-foreground/80 max-sm:hidden">
+            Your year in tokens is ready.
+          </span>
+        </Link>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onPlay}
-            className="tm-btn-press inline-flex h-7 items-center gap-1.5 bg-foreground px-3 text-xs font-semibold text-background hover:bg-foreground/90"
-            aria-haspopup="dialog"
+          <Link
+            className="tm-btn-press text-xs font-semibold whitespace-nowrap hover:text-accent"
+            params={{ user: login, year: String(year) }}
+            to="/$user/wrapped/$year"
           >
-            <Play className="size-3" weight="fill" aria-hidden="true" />
-            <span>Play Recap</span>
-          </button>
-
+            [ See yours ]
+          </Link>
           <button
-            type="button"
+            aria-label="Hide Wrapped banner"
+            className="tm-btn-press flex size-7 items-center justify-center text-foreground/70 hover:text-foreground"
             onClick={onDismiss}
-            aria-label="Hide Recap banner"
-            className="tm-btn-press flex size-7 items-center justify-center text-foreground/70 transition-colors hover:bg-foreground/10 hover:text-foreground"
+            type="button"
           >
-            <X className="size-3.5" weight="bold" aria-hidden="true" />
+            <X aria-hidden="true" className="size-3.5" weight="bold" />
           </button>
         </div>
       </div>

@@ -1,27 +1,16 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UserId, UserNotFound, type ProfileDailyResponse } from "@nightmaxxing/api-contract";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { runApi } from "../../lib/api";
-import { queryKeys } from "../../lib/queries";
-import { RecapEntry } from "./recap-entry";
+import type { WrappedSummary } from "../../lib/wrapped";
+import { FIXTURE_DAILY, wrappedFixture } from "../../lib/wrapped-fixture";
+import { RecapDialog } from "./recap-dialog";
 
-vi.mock("../../lib/api", () => ({ fetchViewer: vi.fn(), runApi: vi.fn() }));
-
-const usage: ProfileDailyResponse = {
-  days: [{ date: "2026-01-02", key: "codex", outputTokens: 10, totalTokens: 40, spendUsd: 1 }],
-  range: { firstDate: "2026-01-01", lastDate: "2026-12-31" },
-};
-
-function renderEntry() {
+function renderDialog(summary: WrappedSummary, onClose = vi.fn()) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(queryKeys.me, {
-    user: { avatarUrl: null, id: UserId.make("user_1"), login: "alice", name: null },
-  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -29,78 +18,94 @@ function renderEntry() {
     act(() => root.unmount());
     container.remove();
     client.clear();
-    vi.resetAllMocks();
     vi.unstubAllGlobals();
   });
   act(() => {
     root.render(
       <QueryClientProvider client={client}>
-        <RecapEntry />
+        <RecapDialog onClose={onClose} scene="aurora-fjord" summary={summary} />
       </QueryClientProvider>,
     );
   });
-  return container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+  return { dialog: document.querySelector<HTMLDialogElement>("dialog[open]")!, onClose };
 }
 
 // Flush React Query's scheduled notifications inside act.
 async function waitForUpdate(check: () => void) {
-  await vi.waitFor(async () => {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    });
-    check();
+  await vi.waitFor(
+    async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      });
+      check();
+    },
+    { timeout: 5000 },
+  );
+}
+
+function press(dialog: HTMLElement, key: string) {
+  act(() => {
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key }));
   });
 }
 
-it("opens immediately and waits for usage before starting playback", async () => {
-  const pending = Promise.withResolvers<ProfileDailyResponse>();
-  vi.mocked(runApi).mockReturnValueOnce(pending.promise);
-  const play = renderEntry();
-  expect(runApi).not.toHaveBeenCalled();
-  act(() => play.click());
-  const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
-  expect(dialog.querySelector('[role="status"]')?.textContent).toBe("Building your Recap…");
-  expect(dialog.querySelector('[aria-label="Recap slides"]')).toBeNull();
-  expect(runApi).toHaveBeenCalledTimes(1);
+/** The id of the slide on screen, not one still animating out. */
+function currentSlide(dialog: HTMLElement): string | undefined {
+  return dialog.querySelector<HTMLElement>("[data-card]:not([data-leaving])")?.dataset["card"];
+}
 
-  pending.resolve(usage);
-  await waitForUpdate(() => expect(dialog.querySelector('[data-card="intro"]')).not.toBeNull());
-  expect(dialog.querySelector('[role="status"]')).toBeNull();
-  expect(dialog.querySelector('[aria-label="Pause story"]')).not.toBeNull();
-  act(() => {
-    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
-  });
-  expect(dialog.querySelector('[data-card="total"]')).not.toBeNull();
-});
-
-it("retries a failed request in place and treats empty usage as a valid result", async () => {
-  const retry = Promise.withResolvers<ProfileDailyResponse>();
-  vi.mocked(runApi)
-    .mockRejectedValueOnce(new UserNotFound({ login: "alice" }))
-    .mockReturnValueOnce(retry.promise);
-  const play = renderEntry();
-  act(() => play.click());
-  const dialog = document.querySelector<HTMLDialogElement>("dialog[open]")!;
-  await waitForUpdate(() => expect(dialog.querySelector('[role="alert"]')).not.toBeNull());
-  const button = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Try again");
-  act(() => button!.click());
-  await waitForUpdate(() => expect(dialog.querySelector('[role="status"]')).not.toBeNull());
-  retry.resolve({ ...usage, days: [] });
-  await waitForUpdate(() => expect(dialog.textContent).toContain("No usage recorded for 2026."));
-  expect(runApi).toHaveBeenCalledTimes(2);
-  expect(dialog.querySelector('[role="alert"]')).toBeNull();
-});
-
-it("can be closed while loading and stays closed when the request finishes", async () => {
-  const pending = Promise.withResolvers<ProfileDailyResponse>();
-  vi.mocked(runApi).mockReturnValueOnce(pending.promise);
-  const play = renderEntry();
-  act(() => play.click());
+it("plays a public story that names @login and the year, never “you”", async () => {
+  const { dialog } = renderDialog(wrappedFixture());
+  await waitForUpdate(() => expect(currentSlide(dialog)).toBe("intro"));
+  expect(dialog.getAttribute("aria-label")).toBe("alice’s 2026 Wrapped");
   expect(document.body.style.overflow).toBe("hidden");
-  act(() => document.querySelector<HTMLButtonElement>('[aria-label="Close Recap"]')!.click());
-  await waitForUpdate(() => expect(document.querySelector("dialog")).toBeNull());
-  expect(document.body.style.overflow).toBe("");
-  pending.resolve(usage);
-  await pending.promise;
-  expect(document.querySelector("dialog")).toBeNull();
+
+  const total = dialog.querySelectorAll(".tm-progress-seg").length;
+  const seen: string[] = [];
+  for (let step = 0; step < total; step += 1) {
+    const slide = dialog.querySelector<HTMLElement>("[data-card]:not([data-leaving])");
+    seen.push(slide?.dataset["card"] ?? "");
+    expect(slide?.textContent).not.toMatch(/\byour?\b|this year/i);
+    press(dialog, "ArrowRight");
+  }
+
+  // Four active days are too few for a persona, so that slide stays out.
+  expect(seen).toEqual([
+    "intro",
+    "total",
+    "spend",
+    "peakMonth",
+    "dailyPulse",
+    "models",
+    "timeline",
+    "agents",
+    "cadence",
+    "cache",
+    "yourCard",
+  ]);
+  press(dialog, "ArrowLeft");
+  expect(currentSlide(dialog)).toBe("cache");
+});
+
+it("keeps to the slides one day of unpriced usage can fill", async () => {
+  const { dialog } = renderDialog(
+    wrappedFixture({
+      daily: { ...FIXTURE_DAILY, days: [{ ...FIXTURE_DAILY.days[0]!, spendUsd: 0 }] },
+    }),
+  );
+  await waitForUpdate(() => expect(currentSlide(dialog)).toBe("intro"));
+
+  expect(
+    [...dialog.querySelectorAll(".tm-progress-seg")].map((segment) =>
+      segment.getAttribute("aria-label"),
+    ),
+  ).toEqual(["1. Intro", "2. Total tokens", "3. Cache", "4. Year in review"]);
+});
+
+it("closes from its button, after the exit animation", async () => {
+  const { dialog, onClose } = renderDialog(wrappedFixture());
+  await waitForUpdate(() => expect(currentSlide(dialog)).toBe("intro"));
+  act(() => dialog.querySelector<HTMLButtonElement>('[aria-label="Close Wrapped"]')!.click());
+
+  await waitForUpdate(() => expect(onClose).toHaveBeenCalledOnce());
 });

@@ -1,8 +1,8 @@
-import { type CSSProperties, useId } from "react";
+import { useId } from "react";
 
 import { dayNumber, enumerateDays, weekdayMondayFirst } from "../../lib/dates";
-import { formatTokens } from "../../lib/format";
-import { MONTHS_LONG, type RecapSummary } from "../../lib/recap";
+import type { RecapSummary } from "../../lib/recap";
+import type { WrappedSummary } from "../../lib/wrapped";
 
 function TokenCurve({ summary }: { summary: RecapSummary }) {
   const id = useId();
@@ -70,10 +70,12 @@ function TokenCurve({ summary }: { summary: RecapSummary }) {
   );
 }
 
-function StreakCalendar({ summary }: { summary: RecapSummary }) {
+/** Every day of the year; days still to come in a running year stay blank. */
+function StreakCalendar({ summary }: { summary: WrappedSummary }) {
   const { streak, year } = summary;
   if (!streak) return null;
   const active = new Set(summary.dailySeries.map((day) => day.date));
+  const last = summary.open ? summary.dailySeries.at(-1)?.date : undefined;
   const start = `${year}-01-01`;
   const dates = enumerateDays(start, `${year}-12-31`);
   const offset = weekdayMondayFirst(start);
@@ -87,6 +89,7 @@ function StreakCalendar({ summary }: { summary: RecapSummary }) {
       <svg viewBox={`0 0 ${weeks * 10 - 2} 96`} className="block w-full" aria-hidden>
         {dates.map((day, i) => {
           const index = i + offset;
+          if (last !== undefined && day > last) return null;
           const inRun = day >= streak.start && day <= streak.end;
           return (
             <rect
@@ -95,7 +98,6 @@ function StreakCalendar({ summary }: { summary: RecapSummary }) {
               y={(index % 7) * 14}
               width="8"
               height="12"
-              rx="1.6"
               className={
                 inRun
                   ? "fill-recap-accent"
@@ -128,68 +130,4 @@ function StreakCalendar({ summary }: { summary: RecapSummary }) {
   );
 }
 
-function MonthlyBars({
-  values,
-  first = 0,
-  highlight,
-  compareFrom = 0,
-  compareTo = 11,
-  colors,
-}: {
-  values: readonly number[];
-  first?: number;
-  highlight: number;
-  compareFrom?: number;
-  compareTo?: number;
-  colors?: readonly (string | undefined)[];
-}) {
-  const peak = values[highlight - first] || 1;
-  return (
-    <div
-      className="tm-monthly-bars grid h-44 items-end gap-1.5 sm:h-52 sm:gap-2"
-      style={{ gridTemplateColumns: `repeat(${values.length},minmax(0,1fr))` }}
-      aria-hidden
-    >
-      {values.map((value, i) => {
-        const month = first + i;
-        const short = MONTHS_LONG[month]!.slice(0, 3);
-        const compared = month >= compareFrom && month <= compareTo;
-        return (
-          <div
-            key={month}
-            className="mx-auto flex h-full w-full max-w-16 min-w-0 flex-col justify-end gap-2"
-          >
-            <div className="relative flex flex-1 items-end">
-              {colors && month === highlight && (
-                <span
-                  className={`absolute bottom-full mb-1.5 text-xs font-semibold tracking-tight whitespace-nowrap text-foreground ${i === 0 ? "left-0" : i === values.length - 1 ? "right-0" : "left-1/2 -translate-x-1/2"}`}
-                >
-                  {formatTokens(value)}
-                </span>
-              )}
-              <span
-                className={`tm-grow-y w-full ${month === highlight ? "bg-accent" : compared ? "bg-foreground/55" : "bg-foreground/15"}`}
-                style={
-                  {
-                    "--i": i,
-                    backgroundColor: colors?.[i],
-                    height: `${(value / peak) * 100}%`,
-                    minHeight: value ? 2 : 0,
-                  } as CSSProperties
-                }
-              />
-            </div>
-            <span
-              className={`text-center text-[11px] ${month !== highlight ? "font-medium text-muted-foreground" : colors ? "font-semibold text-foreground" : "font-medium text-recap-accent"}`}
-            >
-              <span className="hidden sm:inline">{short}</span>
-              <span className="sm:hidden">{values.length < 7 ? short : short[0]}</span>
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export { MonthlyBars, StreakCalendar, TokenCurve };
+export { StreakCalendar, TokenCurve };

@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
-import { profileDailyQueryOptions, queryKeys } from "../../lib/queries";
-import { Button } from "../ui/button";
+import { queryKeys } from "../../lib/queries";
+import type { WrappedSummary } from "../../lib/wrapped";
+import type { SceneId } from "../wrapped/scene-ids";
+import { SCENES } from "../wrapped/scenes";
 import { prefersReducedMotion, RecapHeader } from "./recap-chrome";
 
 const CLOSE_MS = 180;
 
-// Decorative activity levels while the viewer's real usage is still loading.
+// Decorative activity levels while the story's code is still loading.
 const GRID_PATTERN = [
   "2024242424141414141",
   "1112223344400011122",
@@ -45,22 +47,22 @@ function LoadingGrid() {
 }
 
 interface RecapDialogProps {
-  avatarUrl: string | null;
-  login: string;
   onClose: () => void;
-  year: number;
+  scene: SceneId;
+  summary: WrappedSummary;
 }
 
-function RecapDialog({ avatarUrl, login, onClose, year }: RecapDialogProps) {
-  // Start both requests on Play. Keep the same dialog open through loading, retries and playback.
+/** The full-screen Wrapped story. Always dark, like the scenes it shows. */
+function RecapDialog({ onClose, scene, summary }: RecapDialogProps) {
+  // The page already has the figures; only the player's code loads on Play. Keep the same
+  // dialog open through loading, retries and playback.
   const story = useQuery({
     queryKey: queryKeys.recapStory,
     queryFn: async () => (await import("./recap-story")).RecapStory,
     staleTime: Infinity,
   });
-  const daily = useQuery(profileDailyQueryOptions(login, year));
   const RecapStory = story.data;
-  const failed = story.isLoadingError || daily.isLoadingError;
+  const failed = story.isLoadingError;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
   const close = () => setClosing(true);
@@ -85,8 +87,7 @@ function RecapDialog({ avatarUrl, login, onClose, year }: RecapDialogProps) {
 
   const retry = () => {
     dialogRef.current?.focus({ preventScroll: true });
-    if (daily.isLoadingError) void daily.refetch();
-    if (story.isLoadingError) void story.refetch();
+    void story.refetch();
   };
 
   return (
@@ -96,45 +97,42 @@ function RecapDialog({ avatarUrl, login, onClose, year }: RecapDialogProps) {
         event.preventDefault();
         close();
       }}
-      aria-label={`Nightmaxxing Recap for ${login}`}
+      aria-label={`${summary.login}’s ${summary.year} Wrapped`}
       data-closing={closing}
-      className="tm-overlay outline-none"
+      className="wr-dark tm-overlay outline-none"
+      style={{ "--accent": SCENES[scene].accent } as CSSProperties}
     >
       <div className="absolute inset-0" aria-hidden="true" onClick={close} />
       <div className="tm-frame">
-        {RecapStory && daily.data ? (
+        {RecapStory ? (
           <RecapStory
-            avatarUrl={avatarUrl}
-            login={login}
-            year={year}
-            daily={daily.data}
             closing={closing}
-            onClose={close}
             dialogRef={dialogRef}
+            onClose={close}
+            scene={scene}
+            summary={summary}
           />
         ) : (
           <div className="tm-stage">
             <div className="tm-chrome">
               <div className="h-5" />
-              <RecapHeader login={login} onClose={close} />
+              <RecapHeader login={summary.login} onClose={close} />
             </div>
             <div className="tm-card items-center justify-center gap-5 text-center">
               {failed ? (
                 <>
                   <p role="alert" className="text-2xl font-semibold tracking-tight">
-                    We couldn’t load your Recap.
+                    Couldn’t load this Wrapped.
                   </p>
-                  <Button onClick={retry} size="md">
-                    Try again
-                  </Button>
+                  <button className="wr-link" onClick={retry} type="button">
+                    [ Try again ]
+                  </button>
                 </>
               ) : (
                 <div role="status" className="flex flex-col items-center gap-6">
                   <LoadingGrid />
                   <p className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
-                    {daily.isPaused || story.isPaused
-                      ? "Waiting for a connection…"
-                      : "Building your Recap…"}
+                    {story.isPaused ? "Waiting for a connection…" : "Wrapping the year…"}
                   </p>
                 </div>
               )}

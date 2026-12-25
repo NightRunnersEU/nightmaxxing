@@ -16,8 +16,10 @@ import { githubStarsQueryOptions } from "../lib/github-stars";
 import { queryKeys } from "../lib/queries";
 import { Route } from "./__root";
 
-it("shows Recap across pages until dismissed and keeps it off OG cards", async () => {
+it("shows the Wrapped banner across pages until dismissed and keeps it off OG cards", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // The banner only runs in December and January.
+  vi.useFakeTimers({ now: new Date("2026-12-10T12:00:00Z"), toFake: ["Date"] });
   const queryClient = new QueryClient();
   queryClient.setQueryData(queryKeys.me, {
     user: { avatarUrl: null, id: UserId.make("user_1"), login: "alice", name: null },
@@ -36,6 +38,7 @@ it("shows Recap across pages until dismissed and keeps it off OG cards", async (
     act(() => root.unmount());
     window.sessionStorage.clear();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   await act(async () => {
@@ -48,7 +51,7 @@ it("shows Recap across pages until dismissed and keeps it off OG cards", async (
   });
 
   const dismissButton = () =>
-    document.querySelector<HTMLButtonElement>('[aria-label="Hide Recap banner"]');
+    document.querySelector<HTMLButtonElement>('[aria-label="Hide Wrapped banner"]');
   expect(dismissButton()).not.toBeNull();
   await act(() => router.navigate({ to: "/stats" }));
   expect(dismissButton()).not.toBeNull();

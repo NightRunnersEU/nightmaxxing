@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { saveSlide, snapshotSlide } from "./export-card";
+import { saveImage, snapshotSlide } from "./export-card";
 
 it("exports the complete counter value without changing the live slide", () => {
   const stage = document.createElement("div");
@@ -17,7 +17,7 @@ it("exports the complete counter value without changing the live slide", () => {
 
 it("embeds the profile photo and handle on the left and the site name on the right", () => {
   const slide = document.createElement("section");
-  slide.innerHTML = '<img src="https://avatars.githubusercontent.com/u/1"/>';
+  slide.innerHTML = '<img data-avatar="" src="https://avatars.githubusercontent.com/u/1"/>';
   const avatar = "data:image/png;base64,aW1hZ2U=";
   const snapshot = snapshotSlide(slide, "alice", avatar);
   const footer = snapshot.querySelector("footer")!;
@@ -29,13 +29,29 @@ it("embeds the profile photo and handle on the left and the site name on the rig
 
 it("renders the login as literal text and strips external images on fallback", () => {
   const slide = document.createElement("section");
-  slide.innerHTML = '<img src="https://example.com/remote.png"/>';
+  slide.innerHTML = '<img data-avatar="" src="https://example.com/remote.png"/>';
   const snapshot = snapshotSlide(slide, "<b>login</b>", null);
   expect(snapshot.querySelector("b,img")).toBeNull();
   expect(snapshot.querySelector("footer span")?.textContent).toBe("@<b>login</b>");
 });
 
-describe("saving a recap PNG", () => {
+it("leaves the scene to be drawn separately and drops on-screen controls", () => {
+  const slide = document.createElement("section");
+  slide.innerHTML =
+    '<div data-scene="earthrise" style="background-color: #030408"><img src="/assets/earthrise.svg"/><canvas></canvas></div><button data-interactive="">Customize</button>';
+  const snapshot = snapshotSlide(slide, "alice", "data:image/png;base64,aW1hZ2U=");
+  const scene = snapshot.querySelector<HTMLElement>("[data-scene]");
+
+  // Its box stays, to be measured; a cloned canvas would be blank and the
+  // avatar must never land in the scene's place.
+  expect(scene?.childElementCount).toBe(0);
+  expect(scene?.style.background).toBe("transparent");
+  expect(snapshot.querySelector("section button")).toBeNull();
+  expect(snapshot.className).toContain("wr-dark");
+  expect(slide.querySelector("canvas")).not.toBeNull();
+});
+
+describe("saving a Wrapped PNG", () => {
   const file = new File(["image"], "nightmaxxing-2026-alice-total.png", { type: "image/png" });
 
   function mockDownload() {
@@ -57,7 +73,7 @@ describe("saving a recap PNG", () => {
     vi.stubGlobal("navigator", { ...device, canShare, share });
     const click = mockDownload();
 
-    await saveSlide(file);
+    await saveImage(file);
     expect(canShare).toHaveBeenCalledWith({ files: [file] });
     expect(share).toHaveBeenCalledWith({ files: [file] });
     expect(click).not.toHaveBeenCalled();
@@ -68,7 +84,7 @@ describe("saving a recap PNG", () => {
     vi.stubGlobal("navigator", { userAgent: "iPhone", canShare: () => true, share });
     const click = mockDownload();
 
-    await saveSlide(file);
+    await saveImage(file);
     expect(click).not.toHaveBeenCalled();
   });
 
@@ -86,7 +102,7 @@ describe("saving a recap PNG", () => {
     vi.stubGlobal("navigator", device);
     const click = mockDownload();
 
-    await saveSlide(file);
+    await saveImage(file);
     if (device.share) expect(device.share).not.toHaveBeenCalled();
     expect(click.mock.contexts[0]).toMatchObject({ download: file.name, href: "blob:recap" });
   });
@@ -96,7 +112,7 @@ describe("saving a recap PNG", () => {
     vi.stubGlobal("navigator", { userAgent: "iPhone", canShare: () => true, share });
     const click = mockDownload();
 
-    await saveSlide(file);
+    await saveImage(file);
     expect(share).toHaveBeenCalledOnce();
     expect(click.mock.contexts[0]).toMatchObject({ download: file.name, href: "blob:recap" });
   });

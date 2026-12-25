@@ -1,53 +1,55 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { meQueryOptions } from "../../lib/queries";
+import { featuredWrappedYear, isWrappedSeason, wrappedPath } from "../../lib/wrapped";
 import { RecapBanner } from "./recap-banner";
-import { RecapDialog } from "./recap-dialog";
 
-const YEAR = 2026;
+function dismissStorageKey(year: number): string {
+  return `nightmaxxing-wrapped-${year}-dismissed`;
+}
 
-const DISMISS_STORAGE_KEY = `nightmaxxing-recap-${YEAR}-dismissed`;
-
-function RecapEntry() {
+/**
+ * The site-wide Wrapped banner: signed-in visitors, December and January, until
+ * dismissed for the session. It links to their page, where Play starts the story.
+ */
+function RecapEntry({ now = new Date() }: { now?: Date }) {
   const viewer = useQuery(meQueryOptions).data?.user;
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const [dismissed, setDismissed] = useState(false);
-  const [storyOpen, setStoryOpen] = useState(false);
+  const year = featuredWrappedYear(now);
 
   useEffect(() => {
     try {
-      if (window.sessionStorage.getItem(DISMISS_STORAGE_KEY) === "1") {
+      if (window.sessionStorage.getItem(dismissStorageKey(year)) === "1") {
         setDismissed(true);
       }
     } catch {
       // Ignore storage errors in private browsing.
     }
-  }, []);
+  }, [year]);
 
-  if (!viewer || dismissed) return null;
+  // Pointless on the very page it links to.
+  if (
+    !viewer ||
+    dismissed ||
+    !isWrappedSeason(now) ||
+    pathname === wrappedPath(viewer.login, year)
+  ) {
+    return null;
+  }
 
   const handleDismiss = () => {
     setDismissed(true);
     try {
-      window.sessionStorage.setItem(DISMISS_STORAGE_KEY, "1");
+      window.sessionStorage.setItem(dismissStorageKey(year), "1");
     } catch {
       // Ignore storage errors in private browsing.
     }
   };
 
-  return (
-    <>
-      <RecapBanner onDismiss={handleDismiss} onPlay={() => setStoryOpen(true)} year={YEAR} />
-      {storyOpen ? (
-        <RecapDialog
-          year={YEAR}
-          login={viewer.login}
-          avatarUrl={viewer.avatarUrl}
-          onClose={() => setStoryOpen(false)}
-        />
-      ) : null}
-    </>
-  );
+  return <RecapBanner login={viewer.login} onDismiss={handleDismiss} year={year} />;
 }
 
 export { RecapEntry };

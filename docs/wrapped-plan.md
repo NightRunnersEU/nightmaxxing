@@ -8,15 +8,19 @@ Status key: [x] done and committed, [~] in progress, [ ] not started.
 
 - [x] **A. Sync with upstream** tokenmaxxing `main` at `25b9746`
 - [x] **B. ASCII scenes and Wrapped data** (`components/wrapped/`, `lib/wrapped.ts`)
-- [~] **C. Wrapped page and restyled story** (`/<login>/wrapped/<year>`)
-- [ ] **D. Card studio and link preview**
-- [ ] **E. Entry points** (profile button, banner, monthly recap, llms.txt)
+- [x] **C. Wrapped page and restyled story** (`/<login>/wrapped/<year>`)
+- [x] **D. Card studio and link preview**
+- [~] **E. Entry points** (profile button, banner, monthly recap, llms.txt)
 - [ ] **F. Review** in the browser, light and dark, thin and empty years
 
 ### Where I left off
 
-Sync and the data/scene layer are committed. Next: the card (`components/wrapped/wrapped-card.tsx`),
-the page (`routes/$user_/wrapped.$year.tsx`), then restyle `components/recap/*`.
+Page, story, card, PNG export, preview image and banner work and are committed. Next: the profile
+button, the monthly recap link, `llms.txt`, `/design`, the changelog, then the review (step F).
+
+To look at it locally without Cloudflare or real data, run the API sandbox with some seeded usage on
+port 8788 (`apps/api/script/sandbox-server.ts`) and `vp dev --port 3002` in `apps/www`, then open
+`http://nightmaxxing.localhost:3002/<login>/wrapped/2026`.
 
 Decisions made while building:
 

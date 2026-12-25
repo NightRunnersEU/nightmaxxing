@@ -2,38 +2,52 @@ import {
   ArrowCounterClockwise,
   CaretLeft,
   CaretRight,
-  DownloadSimple,
   CircleNotch,
+  DownloadSimple,
   Pause,
   Play,
 } from "@phosphor-icons/react/ssr";
-import type { ProfileDailyResponse } from "@nightmaxxing/api-contract";
-import type { CSSProperties, HTMLAttributes, PointerEvent, RefObject } from "react";
+import type { CSSProperties, HTMLAttributes, PointerEvent, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { formatInteger, formatMonthDay, formatTokens, formatUsd } from "../../lib/format";
 import {
-  buildRecapSummary,
-  getIdenticonGrid,
-  MONTHS_LONG,
-  type RecapSummary,
-} from "../../lib/recap";
+  formatInteger,
+  formatMonthDay,
+  formatPercent,
+  formatTokens,
+  formatUsd,
+  percentOf,
+} from "../../lib/format";
+import { getIdenticonGrid, MONTHS_LONG } from "../../lib/recap";
+import type { WrappedSummary } from "../../lib/wrapped";
 import { AGENT_ICONS } from "../../routes/(home)/-components/agent-icons";
-import { RecapCard } from "./recap-card";
-import { MonthlyBars, StreakCalendar, TokenCurve } from "./recap-charts";
+import { AsciiScene } from "../wrapped/ascii-scene";
+import type { SceneId } from "../wrapped/scene-ids";
+import { SCENES } from "../wrapped/scenes";
+import { WrappedCard } from "../wrapped/wrapped-card";
+import { WrappedTitle } from "../wrapped/wrapped-title";
+import { StreakCalendar, TokenCurve } from "./recap-charts";
 import { prefersReducedMotion, RecapHeader } from "./recap-chrome";
 import { RecapDailyChart } from "./recap-daily-chart";
 
+/**
+ * The Wrapped story: upstream's Recap player (progress bars, tap, hold, keys,
+ * save) with Nightmaxxing's slides. A Wrapped is a public page, so the copy
+ * names @login and the year instead of "you" and "this year": it has to read
+ * right for visitors, for past years and in a saved image.
+ */
+
 type CardId =
   | "agents"
+  | "cache"
   | "cadence"
   | "dailyPulse"
   | "intro"
   | "models"
-  | "timeline"
   | "peakMonth"
-  | "spendMonth"
+  | "persona"
   | "spend"
+  | "timeline"
   | "total"
   | "yourCard";
 
@@ -46,20 +60,44 @@ interface CardSpec {
 const ALL_CARDS: readonly CardSpec[] = [
   { id: "intro", label: "Intro", ms: 5400 },
   { id: "total", label: "Total tokens", ms: 6800 },
-  { id: "peakMonth", label: "Most tokens in a month", ms: 6600 },
-  { id: "spend", label: "Total spend", ms: 6400 },
-  { id: "spendMonth", label: "Most expensive month", ms: 6800 },
+  { id: "spend", label: "Total spend", ms: 6800 },
+  { id: "peakMonth", label: "Biggest month", ms: 6800 },
   { id: "dailyPulse", label: "Most expensive days", ms: 7200 },
   { id: "models", label: "Top models", ms: 6800 },
   { id: "timeline", label: "Monthly leaders", ms: 8100 },
   { id: "agents", label: "Coding agents", ms: 6600 },
   { id: "cadence", label: "Longest streak", ms: 6800 },
+  { id: "cache", label: "Cache", ms: 7200 },
+  { id: "persona", label: "Persona", ms: 6800 },
   { id: "yourCard", label: "Year in review", ms: 0 },
 ];
+
+/** Slides with room for a scene. Chart-heavy ones stay plain so they stay readable. */
+const SLIDE_SCENES: Partial<Record<CardId, SceneId>> = {
+  cache: "deep-reef",
+  cadence: "desert-night",
+  spend: "marine-drive",
+  total: "tokyo-rain",
+};
+/** Shown where a slide's own scene already opened the story. */
+const ALTERNATE_SCENE: SceneId = "earthrise";
 
 const MONTHS_SHORT = MONTHS_LONG.map((month) => month.slice(0, 3));
 const HOLD_MS = 220;
 const EXIT_MS = 180;
+
+/** The scene and accent of a slide; slides without a scene keep the opening one's accent. */
+function slideLook(id: CardId, opening: SceneId): { accent: string; scene: SceneId | null } {
+  const own = SLIDE_SCENES[id];
+  const scene =
+    id === "intro" || id === "persona" || id === "yourCard"
+      ? opening
+      : own === opening
+        ? ALTERNATE_SCENE
+        : (own ?? null);
+
+  return { accent: SCENES[scene ?? opening].accent, scene };
+}
 
 function easeOutCubic(t: number): number {
   return 1 - (1 - t) ** 3;
@@ -151,544 +189,479 @@ function In({
   );
 }
 
-function IntroCard({ summary }: { summary: RecapSummary }) {
-  const { avatarUrl, login, year } = summary;
+/**
+ * A slide's frame: an optional scene behind the headline, the headline, and
+ * its data below (portrait) or beside it (landscape).
+ */
+function Slide({
+  children,
+  detail,
+  eyebrow,
+  playing,
+  scene,
+  title,
+}: {
+  children?: ReactNode;
+  detail?: ReactNode;
+  eyebrow: string;
+  playing: boolean;
+  scene: SceneId | null;
+  title: ReactNode;
+}) {
+  return (
+    <div className="wr-slide" data-art={scene !== null} data-data={children !== undefined}>
+      {scene === null ? null : (
+        <AsciiScene className="wr-slide-art" fade playing={playing} scene={scene} />
+      )}
+      <div className="wr-slide-text">
+        <In i={0} className="wr-eyebrow">
+          {eyebrow}
+        </In>
+        <In i={1}>
+          <h2 className="tm-story-line">{title}</h2>
+        </In>
+        {detail ? (
+          <In i={2} className="tm-story-detail">
+            {detail}
+          </In>
+        ) : null}
+      </div>
+      {children === undefined ? null : <div className="wr-slide-data">{children}</div>}
+    </div>
+  );
+}
+
+interface SlideProps {
+  playing: boolean;
+  scene: SceneId | null;
+  summary: WrappedSummary;
+}
+
+/** "in 2026", or "in 2026 so far" while the year is running. */
+function inYear({ open, year }: WrappedSummary): string {
+  return open ? `in ${year} so far` : `in ${year}`;
+}
+
+function plural(count: number, noun: string): string {
+  return `${formatInteger(count)}\u00a0${noun}${count === 1 ? "" : "s"}`;
+}
+
+function IntroCard({ playing, scene, summary }: SlideProps) {
+  const { activeDays, agents, avatarUrl, login, modelCount, year } = summary;
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
   return (
-    <div className="tm-duo">
-      <div className="flex flex-col items-start gap-4">
-        <In i={1}>
-          <h2 className="wrap-anywhere text-balance text-4xl font-semibold leading-[1.04] tracking-[-0.04em] text-foreground sm:text-5xl lg:text-[3.5rem]">
-            <span className="text-recap-accent">@{login},</span>
-            <span className="block">here’s your {year} in tokens.</span>
-          </h2>
-        </In>
-        <In i={2}>
-          <p className="max-w-md text-base leading-relaxed text-foreground/75 tabular-nums">
-            {summary.activeDays === 0
-              ? `No usage recorded for ${year}.`
-              : summary.activeDays === summary.longestStreakDays
-                ? null
-                : `You were active on ${formatInteger(summary.activeDays)} days.`}
+    <Slide
+      detail={
+        activeDays === 0
+          ? `No usage recorded for ${year}.`
+          : `${plural(activeDays, "active day")}, ${plural(modelCount, "model")} and ${plural(agents.length, "coding agent")}.`
+      }
+      eyebrow={`Year in review / ${year}`}
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          <WrappedTitle className="wr-intro-title" />
+          <span className="wr-intro-who">
+            {avatarUrl && avatarUrl !== failedAvatar ? (
+              <img
+                alt=""
+                data-avatar=""
+                draggable={false}
+                height={40}
+                onError={() => setFailedAvatar(avatarUrl)}
+                src={avatarUrl}
+                width={40}
+              />
+            ) : (
+              <svg aria-hidden="true" className="fill-recap-accent" viewBox="0 0 5 5">
+                {getIdenticonGrid(login).map((row, y) =>
+                  row.map((filled, x) =>
+                    filled ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
+                  ),
+                )}
+              </svg>
+            )}
+            <strong className="wrap-anywhere">@{login}</strong>
+          </span>
+        </>
+      }
+    />
+  );
+}
+
+function TotalCard({ playing, scene, summary }: SlideProps) {
+  return (
+    <Slide
+      detail={
+        summary.halfwayDate !== null && summary.activeDays > 1 ? (
+          <>
+            Half of them were used by <strong>{formatMonthDay(summary.halfwayDate)}</strong>.
+          </>
+        ) : undefined
+      }
+      eyebrow="Total tokens"
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          @{summary.login} used{" "}
+          <strong>
+            <CountUp value={summary.totalTokens} format={formatTokens} duration={1050} />{" "}
+            {summary.totalTokens === 1 ? "token" : "tokens"}
+          </strong>{" "}
+          {inYear(summary)}.
+        </>
+      }
+    >
+      {summary.dailySeries.length < 2 ? undefined : (
+        <In i={3} className="wr-panel p-4">
+          <p className="wr-panel-title">
+            Running total <small>Jan – Dec</small>
           </p>
+          <TokenCurve summary={summary} />
         </In>
-      </div>
-
-      <In i={1} className="flex items-center justify-center">
-        <div className="flex size-44 items-center justify-center border border-border bg-card sm:size-56">
-          {avatarUrl && avatarUrl !== failedAvatar ? (
-            <img
-              alt=""
-              className="size-full object-cover"
-              draggable={false}
-              height={224}
-              onError={() => setFailedAvatar(avatarUrl)}
-              src={avatarUrl}
-              width={224}
-            />
-          ) : (
-            <svg aria-hidden="true" className="size-2/3 fill-recap-accent" viewBox="0 0 5 5">
-              {getIdenticonGrid(login).map((row, y) =>
-                row.map((filled, x) =>
-                  filled ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" /> : null,
-                ),
-              )}
-            </svg>
-          )}
-        </div>
-      </In>
-    </div>
+      )}
+    </Slide>
   );
 }
 
-function TotalCard({ summary }: { summary: RecapSummary }) {
-  const parts = [
-    { label: "Input & cache", value: summary.inputAndCacheTokens },
-    { label: "Output", value: summary.outputTokens },
-  ];
-  const total = Math.max(summary.totalTokens, 1);
-  return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            You used{" "}
-            <strong>
-              <CountUp value={summary.totalTokens} format={formatTokens} duration={1050} />{" "}
-              {summary.totalTokens === 1 ? "token" : "tokens"}
-            </strong>{" "}
-            this year.
-          </h2>
-        </In>
-        {summary.halfwayDate && summary.activeDays > 1 && (
-          <In i={1} className="tm-story-detail">
-            You reached the halfway mark on{" "}
-            <span className="font-medium text-foreground">
-              {formatMonthDay(summary.halfwayDate)}
-            </span>
-            .
-          </In>
-        )}
-      </div>
-
-      <In i={3}>
-        <TokenCurve summary={summary} />
-        <div className="mt-3 divide-y divide-border border-t border-border">
-          {parts.map((part, idx) => (
-            <In
-              i={4 + idx}
-              key={part.label}
-              className="flex items-center justify-between py-3 text-sm"
-            >
-              <span className="text-foreground/75">{part.label}</span>
-              <span className="font-semibold text-foreground tabular-nums">
-                {formatTokens(part.value)}{" "}
-                <span className="ml-2 font-normal text-muted-foreground">
-                  {((part.value / total) * 100).toFixed(1)}%
-                </span>
-              </span>
-            </In>
-          ))}
-        </div>
-      </In>
-    </div>
-  );
-}
-
-function SpendCard({ summary }: { summary: RecapSummary }) {
+function SpendCard({ playing, scene, summary }: SlideProps) {
   const heroText = formatUsd(summary.totalSpendUsd);
-  const avgPerDay = formatUsd(summary.totalSpendUsd / Math.max(summary.activeDays, 1));
   const stats = [
-    ...(summary.leaderboardRank === null
+    ...(summary.rank === null
       ? []
-      : [{ label: "Spend rank", value: `#${formatInteger(summary.leaderboardRank)}` }]),
-    ...(summary.activeDays > 1 ? [{ label: "Per active day", value: avgPerDay }] : []),
-    {
-      label: "Per million tokens",
-      value: formatUsd((summary.totalSpendUsd * 1e6) / summary.totalTokens),
-    },
+      : [{ label: "Spend rank", value: `#${formatInteger(summary.rank)}` }]),
+    ...(summary.activeDays > 1
+      ? [
+          {
+            label: "Per active day",
+            value: formatUsd(summary.totalSpendUsd / summary.activeDays),
+          },
+        ]
+      : []),
+    ...(summary.totalTokens > 0
+      ? [
+          {
+            label: "Per 1M tokens",
+            value: formatUsd((summary.totalSpendUsd * 1e6) / summary.totalTokens),
+          },
+        ]
+      : []),
   ];
 
   return (
-    <div className="flex flex-1 flex-col justify-center">
-      <In i={0} className="text-sm font-semibold text-recap-accent">
-        Total spend
-      </In>
-      <In i={1} className="mt-3">
-        <h2
-          className="tm-spend font-bold tracking-[-0.055em] tabular-nums"
-          style={{ "--digits": heroText.length } as CSSProperties}
-        >
+    <Slide
+      detail="What this usage would cost at API prices, not what was actually paid."
+      eyebrow={`API-equivalent spend ${inYear(summary)}`}
+      playing={playing}
+      scene={scene}
+      title={
+        <strong className="tm-spend" style={{ "--digits": heroText.length } as CSSProperties}>
           {summary.totalSpendUsd < 100 || summary.totalSpendUsd >= 1e6 ? (
             heroText
           ) : (
             <CountUp duration={950} value={Math.round(summary.totalSpendUsd)} format={formatUsd} />
           )}
-        </h2>
-      </In>
-      <In i={2} className="mt-3 text-lg font-medium text-foreground/75 sm:text-xl">
-        in API-equivalent compute spend
-      </In>
-      <dl className="mt-10 grid grid-flow-col auto-cols-fr divide-x divide-border border-y border-border">
-        {stats.map((stat, idx) => (
-          <In
-            i={4 + idx}
-            key={stat.label}
-            className="flex flex-col justify-between gap-1.5 px-2 py-4 first:pl-0 last:pr-0 sm:px-5"
-          >
-            <dt className="text-xs font-medium text-muted-foreground">{stat.label}</dt>
-            <dd className="text-xl font-semibold tracking-[-0.02em] text-foreground tabular-nums sm:text-2xl">
-              {stat.value}
-            </dd>
-          </In>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-function PeakMonthCard({ summary }: { summary: RecapSummary }) {
-  const comparison = summary.monthComparison;
-  if (!comparison) return null;
-  const { peak, from, to, tokens } = comparison;
-  const peakTokens = summary.monthlyTokens[peak]!;
-  const name = MONTHS_LONG[peak]!;
-  const combined = from !== to;
-  const label = combined ? `${MONTHS_SHORT[from]} – ${MONTHS_SHORT[to]}` : MONTHS_LONG[from]!;
-  const ratio = peakTokens / tokens;
-  const first = summary.monthlyTokens.findIndex(Boolean);
-  const last = summary.monthlyTokens.findLastIndex(Boolean);
-  const compact = last - first < 6;
-  const start = compact ? first : 0;
-  const months = compact ? summary.monthlyTokens.slice(first, last + 1) : summary.monthlyTokens;
-  const description = combined
-    ? `That’s more than you used from ${MONTHS_LONG[from]} through ${MONTHS_LONG[to]} combined.`
-    : ratio === 1
-      ? null
-      : ratio < 1.05
-        ? `It was just ahead of ${label}.`
-        : ratio < 2
-          ? `That’s ${Math.round((ratio - 1) * 100)}% more than in ${label}, your next busiest month.`
-          : `That’s ${ratio.toLocaleString("en-US", { maximumFractionDigits: 1 })}× as many as in ${label}, your next busiest month.`;
-  return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            {ratio === 1 ? (
-              <>
-                <strong>{name}</strong> and <strong>{label}</strong> tied for the most tokens.
-              </>
-            ) : (
-              <>
-                You used the most tokens in <strong>{name}.</strong>
-              </>
-            )}
-          </h2>
-        </In>
-        {description && (
-          <In i={1} className="tm-story-detail">
-            {description}
-          </In>
-        )}
-      </div>
-      <In i={3}>
-        <div className="border-b border-border pb-3">
-          <MonthlyBars
-            values={months}
-            first={start}
-            highlight={peak}
-            compareFrom={from}
-            compareTo={to}
-          />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 divide-x divide-border">
-          {(
-            [
-              [name, peakTokens],
-              [label, tokens],
-            ] as const
-          ).map(([period, value], index) => (
-            <div className="last:pl-5" key={period}>
-              <dt className="flex items-center gap-2 text-sm text-foreground/75">
-                <span className={`size-2.5 ${index === 0 ? "bg-accent" : "bg-foreground/60"}`} />
-                {period}
-              </dt>
-              <dd className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                {formatTokens(value)}
+        </strong>
+      }
+    >
+      <In i={3} className="wr-panel">
+        <dl className="grid auto-cols-fr grid-flow-col divide-x divide-border">
+          {stats.map((stat) => (
+            <div className="flex flex-col justify-between gap-1.5 px-3 py-4" key={stat.label}>
+              <dt className="text-xs text-muted-foreground">{stat.label}</dt>
+              <dd className="text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
+                {stat.value}
               </dd>
             </div>
           ))}
         </dl>
       </In>
-    </div>
+    </Slide>
   );
 }
 
-function SpendMonthCard({ summary }: { summary: RecapSummary }) {
-  const { monthlySpend, peakSpendMonths, totalSpendUsd } = summary;
-  const peak = peakSpendMonths[0];
-  if (peak === undefined) return null;
-  const amount = monthlySpend[peak]!;
-  const share = Number(((100 * amount) / totalSpendUsd).toFixed(1));
-  const tied = peakSpendMonths.length > 1;
-  const first = monthlySpend.findIndex(Boolean);
-  const last = monthlySpend.findLastIndex(Boolean);
+/** Led by spend, which is what the story is about; by tokens when nothing was priced. */
+function PeakMonthCard({ playing, scene, summary }: SlideProps) {
+  const { monthlySpend, monthlyTokens, peakSpendMonths, totalSpendUsd, totalTokens } = summary;
+  const bySpend = totalSpendUsd > 0;
+  const values = bySpend ? monthlySpend : monthlyTokens;
+  const format = bySpend ? formatUsd : formatTokens;
+  const peak = Math.max(...values);
+  const peakMonth = values.indexOf(peak);
+  const tokenPeakMonth = monthlyTokens.indexOf(Math.max(...monthlyTokens));
+  const tied = bySpend && peakSpendMonths.length > 1;
+  const share = Number(percentOf(peak, bySpend ? totalSpendUsd : totalTokens).toFixed(1));
+  const first = values.findIndex(Boolean);
+  const last = values.findLastIndex(Boolean);
   const compact = last - first < 6;
   const start = compact ? first : 0;
-  const months = compact ? monthlySpend.slice(first, last + 1) : monthlySpend;
+  const months = compact ? values.slice(first, last + 1) : values;
+
   return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            {tied ? (
-              <>
-                <strong>{peakSpendMonths.length} months</strong> tied for your highest spend.
-              </>
-            ) : (
-              <>
-                Your spending peaked in <strong>{MONTHS_LONG[peak]}.</strong>
-              </>
-            )}
-          </h2>
-        </In>
-        <In i={1} className="tm-story-detail">
-          {tied ? "Each accounted for" : "It accounted for"}{" "}
-          <strong>{share === 100 ? "over 99" : share}%</strong> of your annual spend.
-        </In>
-      </div>
+    <Slide
+      detail={
+        <>
+          {tied ? "Each took" : "It took"} <strong>{share === 100 ? "over 99" : share}%</strong> of
+          the year’s {bySpend ? "spend" : "tokens"}.
+          {bySpend && !tied && tokenPeakMonth !== peakMonth ? (
+            <>
+              {" "}
+              The most tokens came in <strong>{MONTHS_LONG[tokenPeakMonth]}</strong>.
+            </>
+          ) : null}
+        </>
+      }
+      eyebrow="Biggest month"
+      playing={playing}
+      scene={scene}
+      title={
+        tied ? (
+          <>
+            <strong>{peakSpendMonths.length} months</strong> tied for the highest spend.
+          </>
+        ) : (
+          <>
+            {bySpend ? "Spending" : "Usage"} peaked in <strong>{MONTHS_LONG[peakMonth]}.</strong>
+          </>
+        )
+      }
+    >
       <dl
         className={`grid gap-1.5 ${months.length === 2 || months.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}
       >
-        {months.map((value, i) => {
-          const isPeak = value === amount;
+        {months.map((value, index) => {
+          const isPeak = value === peak;
           return (
             <In
-              key={i}
-              i={i + 2}
-              className={`relative isolate px-2.5 py-3 sm:px-4 sm:py-4 ${isPeak ? "bg-recap-accent text-background" : "bg-foreground/[0.04]"}`}
+              className={`relative isolate border px-2.5 py-3 sm:px-4 ${isPeak ? "border-accent bg-accent text-accent-foreground" : "border-border"}`}
+              i={index + 2}
+              key={index}
             >
-              {!isPeak && (
+              {isPeak ? null : (
                 <span
                   aria-hidden
                   className="absolute inset-0 -z-10 bg-accent"
-                  style={{ opacity: (value / amount) * 0.33 }}
+                  style={{ opacity: (value / peak) * 0.3 }}
                 />
               )}
-              <dt className="text-xs font-medium sm:text-sm">{MONTHS_SHORT[start + i]}</dt>
-              <dd className="mt-1 text-base font-semibold tracking-tight tabular-nums sm:text-xl">
-                {value > 0 ? formatUsd(value) : "—"}
+              <dt className="text-xs font-semibold">{MONTHS_SHORT[start + index]}</dt>
+              <dd className="mt-1 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
+                {value > 0 ? format(value) : "—"}
               </dd>
             </In>
           );
         })}
       </dl>
-    </div>
+    </Slide>
   );
 }
 
-function ModelTimelineCard({ summary }: { summary: RecapSummary }) {
-  const runs = summary.modelRuns;
-  const changes = summary.topModelChanges;
-  const longest = runs.reduce((best, run) =>
-    run.to - run.from > best.to - best.from ? run : best,
-  );
-  const length = longest.to - longest.from + 1;
-  return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            Your top model changed{" "}
-            <strong>{changes === 1 ? "once" : `${changes}\u00a0times`}</strong> this year.
-          </h2>
-        </In>
-        <In i={1} className="tm-story-detail">
-          {length > 1 ? (
-            <>
-              <strong className="wrap-anywhere">{longest.model}</strong> led by token count for{" "}
-              {length} months straight.
-            </>
-          ) : (
-            "No model led by token count two months in a row."
-          )}
-        </In>
-      </div>
-      <div role="list" className="divide-y divide-border border-y border-border">
-        {runs.map(({ model, from, to }, i) => (
-          <In
-            key={from}
-            role="listitem"
-            i={i + 2}
-            className="tm-leader grid grid-cols-[4.4rem_minmax(0,1fr)_30%] items-center gap-2 py-2 text-sm sm:grid-cols-[5rem_minmax(0,1fr)_32%] sm:gap-3"
-          >
-            <span className="text-xs text-muted-foreground sm:text-sm">
-              {MONTHS_SHORT[from]}
-              {to !== from ? `–${MONTHS_SHORT[to]}` : ""}
-            </span>
-            <span className="truncate font-medium tracking-tight sm:text-base" title={model}>
-              {model}
-            </span>
-            <span aria-hidden className="grid grid-cols-12 gap-0.5">
-              {MONTHS_SHORT.map((month, j) => (
-                <span
-                  key={month}
-                  className={`h-3 ${j >= from && j <= to ? "bg-accent" : "bg-foreground/10"}`}
-                />
-              ))}
-            </span>
-          </In>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function DailyPulseCard({ summary }: { summary: RecapSummary }) {
+function DailyPulseCard({ playing, scene, summary }: SlideProps) {
   const days = summary.topSpendDays;
   const peak = days[0];
-  if (!peak) return null;
+  if (peak === undefined) {
+    return null;
+  }
   const ratio = (peak.totalUsd * summary.activeDays) / summary.totalSpendUsd;
+
   return (
-    <div className="tm-duo">
-      <In i={0}>
-        <h2 className="tm-story-line">
-          {ratio >= 1.05 ? (
-            <>
-              On your most expensive day, you spent <strong>{Number(ratio.toFixed(1))}×</strong>{" "}
-              your daily average.
-            </>
-          ) : (
-            <>
-              These were your <strong>most expensive days.</strong>
-            </>
-          )}
-        </h2>
-      </In>
+    <Slide
+      eyebrow="Most expensive days"
+      playing={playing}
+      scene={scene}
+      title={
+        ratio >= 1.05 ? (
+          <>
+            The most expensive day cost <strong>{Number(ratio.toFixed(1))}×</strong> the daily
+            average.
+          </>
+        ) : (
+          <>
+            These were the <strong>most expensive days.</strong>
+          </>
+        )
+      }
+    >
       <RecapDailyChart days={days} />
-    </div>
+    </Slide>
   );
 }
 
-function ModelsCard({ summary }: { summary: RecapSummary }) {
-  const models = summary.models.slice(0, 5);
+function ModelsCard({ playing, scene, summary }: SlideProps) {
+  const bySpend = summary.totalSpendUsd > 0;
+  const models = (bySpend ? summary.models : summary.modelsByTokens).slice(0, 5);
   const top = models[0];
   if (top === undefined) {
     return null;
   }
 
   return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            You used <strong>{summary.modelCount}&nbsp;models</strong> this year.
-          </h2>
-        </In>
-        <In i={1} className="tm-story-detail">
-          {summary.modelCount > models.length ? (
-            <>
-              Your top five accounted for{" "}
-              <strong>{Number(models.reduce((sum, m) => sum + m.sharePct, 0).toFixed(1))}%</strong>{" "}
-              of your spend.
-            </>
-          ) : (
-            "Here’s how your spend was split between them."
-          )}
-        </In>
-      </div>
-      <div role="list" className="divide-y divide-border border-y border-border">
-        {models.map((m, idx) => {
-          const isLead = idx === 0;
-          const pct = (m.sharePct / Math.max(top.sharePct, 1)) * 100;
+    <Slide
+      detail={
+        summary.modelCount > models.length ? (
+          <>
+            The top five made up{" "}
+            <strong>
+              {Number(models.reduce((sum, model) => sum + model.sharePct, 0).toFixed(1))}%
+            </strong>{" "}
+            of the {bySpend ? "spend" : "tokens"}.
+          </>
+        ) : (
+          `Here’s how the ${bySpend ? "spend" : "tokens"} split between them.`
+        )
+      }
+      eyebrow={`Top models by ${bySpend ? "spend" : "tokens"}`}
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          @{summary.login} used <strong>{plural(summary.modelCount, "model")}</strong>{" "}
+          {inYear(summary)}.
+        </>
+      }
+    >
+      <ol className="wr-panel divide-y divide-border px-4">
+        {models.map((model, index) => (
+          <In i={2 + index} key={model.model} className="tm-model py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="flex min-w-0 items-baseline gap-3">
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  0{index + 1}
+                </span>
+                <span className="truncate text-sm font-semibold sm:text-base" title={model.model}>
+                  {model.model}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-baseline gap-3 text-sm tabular-nums">
+                <span className="text-muted-foreground">
+                  {bySpend ? formatUsd(model.spendUsd) : formatTokens(model.totalTokens)}
+                </span>
+                <span className="w-13 text-right font-semibold">{model.sharePct.toFixed(1)}%</span>
+              </span>
+            </div>
+            <Blocks
+              color={model.color}
+              i={2 + index}
+              share={percentOf(model.sharePct, top.sharePct)}
+            />
+          </In>
+        ))}
+      </ol>
+    </Slide>
+  );
+}
 
-          return (
-            <In
-              i={2 + idx}
-              role="listitem"
-              key={m.model}
-              className={isLead ? "tm-model py-5 sm:py-6" : "tm-model py-3.5"}
-            >
-              <div className="tm-model-row flex items-baseline justify-between gap-4">
-                <div className="tm-model-name flex min-w-0 items-center gap-3">
-                  <span
-                    className={`w-3 shrink-0 tabular-nums ${
-                      isLead
-                        ? "text-base font-semibold text-recap-accent"
-                        : "text-sm font-medium text-muted-foreground"
-                    }`}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span
-                    className={`${isLead ? "size-3.5" : "size-2.5"} shrink-0`}
-                    style={{ backgroundColor: m.color }}
-                  />
-                  <span
-                    className={`wrap-anywhere tracking-[-0.03em] text-foreground ${
-                      isLead
-                        ? "text-base font-bold sm:text-2xl"
-                        : "text-base font-semibold sm:text-lg"
-                    }`}
-                  >
-                    {m.model}
-                  </span>
-                </div>
-
-                <div className="tm-model-cost flex shrink-0 items-baseline gap-3 tabular-nums">
-                  <span
-                    className={
-                      isLead
-                        ? "text-sm font-medium text-foreground/75 sm:text-base"
-                        : "text-sm text-muted-foreground"
-                    }
-                  >
-                    {formatUsd(m.spendUsd)}
-                  </span>
-                  <span
-                    className={
-                      isLead
-                        ? "w-16 text-right text-xl font-bold text-foreground sm:text-2xl"
-                        : "w-16 text-right text-sm font-semibold text-foreground"
-                    }
-                  >
-                    {m.sharePct.toFixed(1)}%
-                  </span>
-                </div>
-              </div>
-
-              <div
-                className={`${isLead ? "mt-3.5 h-2" : "mt-2 h-1.5"} w-full overflow-hidden bg-foreground/[0.08]`}
-              >
-                <span
-                  className="tm-grow-x block h-full"
-                  style={
-                    {
-                      "--i": 2 + idx,
-                      backgroundColor: m.color,
-                      width: `${pct}%`,
-                    } as CSSProperties
-                  }
-                />
-              </div>
-            </In>
-          );
-        })}
-      </div>
+/** A terminal-style bar: `share` percent of the row in `color`, the rest dim. */
+function Blocks({ color, i, share }: { color?: string; i: number; share: number }) {
+  return (
+    <div aria-hidden="true" className="wr-blocks mt-2 h-1.5 w-full bg-border">
+      <span
+        className="tm-grow-x block h-full bg-accent"
+        style={{ "--i": i, backgroundColor: color, width: `${share}%` } as CSSProperties}
+      />
     </div>
   );
 }
 
-function AgentsCard({ summary }: { summary: RecapSummary }) {
-  const maxShare = Math.max(...summary.agents.map((agent) => agent.sharePct), 1);
+function ModelTimelineCard({ playing, scene, summary }: SlideProps) {
+  const runs = summary.modelRuns;
+  const changes = summary.topModelChanges;
+  const longest = runs.reduce((best, run) =>
+    run.to - run.from > best.to - best.from ? run : best,
+  );
+  const length = longest.to - longest.from + 1;
+
   return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            You split your tokens across{" "}
-            <strong>
-              <CountUp value={summary.agents.length} />
-              &nbsp;coding agents.
-            </strong>
-          </h2>
-        </In>
-        {summary.multiAgentDays > 0 && (
-          <In i={1} className="tm-story-detail">
-            On{" "}
-            <strong>
-              {summary.multiAgentDays} {summary.multiAgentDays === 1 ? "day" : "days"}
-            </strong>
-            , you used more than one.
+    <Slide
+      detail={
+        length > 1 ? (
+          <>
+            <strong className="wrap-anywhere">{longest.model}</strong> led by tokens for {length}{" "}
+            months straight.
+          </>
+        ) : (
+          "No model led by tokens two months in a row."
+        )
+      }
+      eyebrow="Monthly leaders"
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          The top model changed <strong>{changes === 1 ? "once" : `${changes}\u00a0times`}</strong>{" "}
+          {inYear(summary)}.
+        </>
+      }
+    >
+      <ol className="wr-panel divide-y divide-border px-4">
+        {runs.map(({ color, from, model, to }, index) => (
+          <In
+            className="tm-leader grid grid-cols-[4.6rem_minmax(0,1fr)_28%] items-center gap-2 py-2 text-xs sm:text-sm"
+            i={index + 2}
+            key={from}
+          >
+            <span className="text-muted-foreground">
+              {MONTHS_SHORT[from]}
+              {to !== from ? `–${MONTHS_SHORT[to]}` : ""}
+            </span>
+            <span className="truncate font-semibold" title={model}>
+              {model}
+            </span>
+            <span aria-hidden className="grid grid-cols-12 gap-0.5">
+              {MONTHS_SHORT.map((month, at) => (
+                <span
+                  className="h-3 bg-border"
+                  key={month}
+                  style={at >= from && at <= to ? { backgroundColor: color } : undefined}
+                />
+              ))}
+            </span>
           </In>
-        )}
-      </div>
-      <div role="list" className="divide-y divide-border border-y border-border">
-        {summary.agents.slice(0, 6).map((agent, idx) => {
-          const isLead = idx === 0;
-          const pct = (agent.sharePct / maxShare) * 100;
+        ))}
+      </ol>
+    </Slide>
+  );
+}
+
+function AgentsCard({ playing, scene, summary }: SlideProps) {
+  const maxShare = Math.max(...summary.agents.map((agent) => agent.sharePct), 1);
+
+  return (
+    <Slide
+      detail={
+        summary.multiAgentDays > 0 ? (
+          <>
+            More than one of them ran on <strong>{plural(summary.multiAgentDays, "day")}</strong>.
+          </>
+        ) : undefined
+      }
+      eyebrow="Coding agents by tokens"
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          @{summary.login} split the work across{" "}
+          <strong>
+            <CountUp value={summary.agents.length} />
+            &nbsp;coding agents.
+          </strong>
+        </>
+      }
+    >
+      <ol className="wr-panel divide-y divide-border px-4">
+        {summary.agents.slice(0, 6).map((agent, index) => {
           const Icon = Object.hasOwn(AGENT_ICONS, agent.source)
             ? AGENT_ICONS[agent.source as keyof typeof AGENT_ICONS]
             : undefined;
           return (
-            <In
-              i={3 + idx}
-              role="listitem"
-              key={agent.source}
-              className="tm-agent flex flex-col gap-2.5 py-4"
-            >
+            <In i={3 + index} key={agent.source} className="tm-agent py-3">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-3">
-                  {Icon === undefined ? null : (
-                    <span className={isLead ? "text-foreground" : "text-foreground/75"}>
-                      <Icon />
-                    </span>
-                  )}
-                  <span className="truncate text-sm font-semibold text-foreground">
-                    {agent.label}
-                  </span>
+                  {Icon === undefined ? null : <Icon />}
+                  <span className="truncate text-sm font-semibold">{agent.label}</span>
                 </span>
                 <span className="flex shrink-0 items-baseline gap-3 text-sm tabular-nums">
                   <span className="text-muted-foreground">
@@ -697,102 +670,195 @@ function AgentsCard({ summary }: { summary: RecapSummary }) {
                       : Number(agent.sharePct.toFixed(1))}
                     %
                   </span>
-                  <span className="font-semibold text-foreground">
-                    {formatTokens(agent.totalTokens)}
-                  </span>
+                  <span className="font-semibold">{formatTokens(agent.totalTokens)}</span>
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden bg-foreground/[0.08]">
-                <span
-                  className={`tm-grow-x block h-full ${isLead ? "bg-foreground" : "bg-foreground/55"}`}
-                  style={
-                    {
-                      "--i": 4 + idx,
-                      width: `${pct}%`,
-                    } as CSSProperties
-                  }
-                />
-              </div>
+              <Blocks i={4 + index} share={(agent.sharePct / maxShare) * 100} />
             </In>
           );
         })}
-      </div>
-    </div>
+      </ol>
+    </Slide>
   );
 }
 
-function CadenceCard({ summary }: { summary: RecapSummary }) {
+function CadenceCard({ playing, scene, summary }: SlideProps) {
   const { streak } = summary;
-  if (!streak) return null;
+  if (streak === null) {
+    return null;
+  }
+  const share = percentOf(streak.tokens, summary.totalTokens);
+  const shareText =
+    streak.days === summary.activeDays
+      ? "all"
+      : `${share < 1 ? "less than 1" : share > 99 ? "over 99" : Math.round(share)}%`;
 
-  const share = (100 * streak.tokens) / summary.totalTokens;
-  const fullRun = streak.days === summary.activeDays;
   return (
-    <div className="tm-duo">
-      <div>
-        <In i={0}>
-          <h2 className="tm-story-line">
-            Your longest streak lasted{" "}
-            <strong>
-              <CountUp value={streak.days} suffix=" days" duration={850} />.
-            </strong>
-          </h2>
-        </In>
-        <In i={1} className="tm-story-detail">
-          From {formatMonthDay(streak.start)} to {formatMonthDay(streak.end)}, you used{" "}
+    <Slide
+      detail={
+        <>
+          From {formatMonthDay(streak.start)} to {formatMonthDay(streak.end)}, with{" "}
+          <strong>{shareText}</strong> of the year’s tokens.
+        </>
+      }
+      eyebrow="Longest streak"
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          The longest streak lasted{" "}
           <strong>
-            {fullRun
-              ? "all"
-              : `${share < 1 ? "less than 1" : share > 99 ? "over 99" : Math.round(share)}%`}
-          </strong>{" "}
-          of your year’s tokens.
-        </In>
-      </div>
-      <In i={3}>
+            <CountUp value={streak.days} suffix=" days" duration={850} />.
+          </strong>
+        </>
+      }
+    >
+      <In i={3} className="wr-panel p-4">
+        <p className="wr-panel-title">
+          Activity <small>{summary.year}</small>
+        </p>
         <StreakCalendar summary={summary} />
+      </In>
+    </Slide>
+  );
+}
+
+function CacheCard({ playing, scene, summary }: SlideProps) {
+  const { cacheHitRate, tokenKinds } = summary;
+  if (cacheHitRate === null) {
+    return null;
+  }
+  const kinds = [
+    { label: "Cache reads", tokens: tokenKinds.cacheRead },
+    { label: "Cache writes", tokens: tokenKinds.cacheWrite },
+    { label: "Fresh input", tokens: tokenKinds.input },
+    { label: "Output", tokens: tokenKinds.output },
+  ];
+  const total = kinds.reduce((sum, kind) => sum + kind.tokens, 0);
+
+  return (
+    <Slide
+      detail="Cached prompts cost a fraction of fresh ones."
+      eyebrow="Cache hit rate"
+      playing={playing}
+      scene={scene}
+      title={
+        <>
+          <strong>{formatPercent(cacheHitRate, cacheHitRate > 99 ? 1 : 0)}</strong> of prompt tokens
+          came straight from cache.
+        </>
+      }
+    >
+      <ol className="wr-panel divide-y divide-border px-4">
+        {kinds.map(({ label, tokens }, index) => {
+          const share = percentOf(tokens, total);
+          return (
+            <In className="py-2.5" i={3 + index} key={label}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="font-semibold">{label}</span>
+                <span className="flex gap-3 tabular-nums">
+                  <span className="text-muted-foreground">
+                    {share > 0 && share < 0.1 ? "<0.1" : share.toFixed(1)}%
+                  </span>
+                  <span className="font-semibold">{formatTokens(tokens)}</span>
+                </span>
+              </div>
+              <Blocks i={4 + index} share={share} />
+            </In>
+          );
+        })}
+      </ol>
+    </Slide>
+  );
+}
+
+function PersonaCard({ playing, scene, summary }: SlideProps) {
+  const { login, persona, year } = summary;
+
+  return (
+    <Slide
+      detail={
+        <>
+          @{login} {persona.detail}
+        </>
+      }
+      eyebrow={`${year} persona`}
+      playing={playing}
+      scene={scene}
+      title={<strong className="wr-persona">{persona.name}</strong>}
+    />
+  );
+}
+
+/** The shareable card itself, in the shape that fits the screen. */
+function FinalCard({
+  onCustomize,
+  playing,
+  scene,
+  summary,
+}: SlideProps & { onCustomize: () => void }) {
+  const [landscape] = useState(
+    () => globalThis.matchMedia?.("(orientation: landscape) and (min-width: 720px)").matches,
+  );
+
+  return (
+    <div className="wr-final" data-landscape={landscape}>
+      <In i={0}>
+        <WrappedCard
+          format={landscape ? "wide" : "post"}
+          playing={playing}
+          scene={scene ?? summary.persona.scene}
+          summary={summary}
+        />
+      </In>
+      <In i={3} className="text-center">
+        <button className="wr-link" data-interactive="" onClick={onCustomize} type="button">
+          [ Customize, download or share this card ]
+        </button>
       </In>
     </div>
   );
 }
 
 interface RecapStoryProps {
-  avatarUrl: string | null;
   closing: boolean;
-  daily: ProfileDailyResponse;
   dialogRef: RefObject<HTMLDialogElement | null>;
-  login: string;
   onClose: () => void;
-  year: number;
+  /** The scene the story opens and ends with. */
+  scene: SceneId;
+  summary: WrappedSummary;
 }
 
-function RecapStory({
-  avatarUrl,
-  closing,
-  daily,
-  dialogRef,
-  login,
-  onClose,
-  year,
-}: RecapStoryProps) {
-  const summary = useMemo(
-    () => buildRecapSummary({ avatarUrl, login }, daily, year),
-    [avatarUrl, daily, login, year],
-  );
+function RecapStory({ closing, dialogRef, onClose, scene: opening, summary }: RecapStoryProps) {
+  const { login } = summary;
 
   const cards = useMemo(() => {
     if (summary.activeDays === 0) {
       return [ALL_CARDS[0]!];
     }
-    return ALL_CARDS.filter((spec) => {
-      if (spec.id === "peakMonth") return summary.monthComparison !== null;
-      if (spec.id === "spendMonth") return summary.monthlySpend.filter(Boolean).length > 1;
-      if (spec.id === "spend") return summary.totalSpendUsd > 0;
-      if (spec.id === "dailyPulse") return summary.topSpendDays.length > 1;
-      if (spec.id === "models") return summary.models.filter((m) => m.spendUsd > 0).length > 1;
-      if (spec.id === "agents") return summary.agents.length > 1;
-      if (spec.id === "timeline") return summary.topModelChanges > 0;
-      if (spec.id === "cadence") return summary.longestStreakDays > 1;
-      return true;
+    return ALL_CARDS.filter(({ id }) => {
+      switch (id) {
+        case "agents":
+          return summary.agents.length > 1;
+        case "cache":
+          return summary.cacheHitRate !== null && summary.tokenKinds.cacheRead > 0;
+        case "cadence":
+          return summary.longestStreakDays > 1;
+        case "dailyPulse":
+          return summary.topSpendDays.length > 1;
+        case "models":
+          return summary.modelCount > 1;
+        case "peakMonth":
+          return summary.monthlyTokens.filter(Boolean).length > 1;
+        case "persona":
+          return summary.persona.id !== "builder";
+        case "spend":
+          return summary.totalSpendUsd > 0;
+        case "timeline":
+          return summary.topModelChanges > 0;
+        default:
+          return true;
+      }
     });
   }, [summary]);
 
@@ -849,10 +915,10 @@ function RecapStory({
     setSaving(true);
     setSaveFailed(false);
     try {
-      const { renderSlide, saveSlide } = await import("./export-card");
+      const { renderSlide, saveImage } = await import("./export-card");
       const file = await renderSlide(slide, summary);
       if (slideRef.current !== slide) return;
-      if (file) await saveSlide(file);
+      if (file) await saveImage(file);
       else setSaveFailed(true);
     } catch {
       if (slideRef.current === slide) setSaveFailed(true);
@@ -948,30 +1014,38 @@ function RecapStory({
     setHeld(false);
   };
 
-  const renderCardBody = (id: CardId) => {
+  const renderCardBody = (id: CardId, active: boolean) => {
+    // A held or paused story freezes its scene too; the last slide keeps moving.
+    const props = {
+      playing: active && !closing && !saving && !held && !paused,
+      scene: slideLook(id, opening).scene,
+      summary,
+    };
     switch (id) {
       case "intro":
-        return <IntroCard summary={summary} />;
+        return <IntroCard {...props} />;
       case "total":
-        return <TotalCard summary={summary} />;
+        return <TotalCard {...props} />;
       case "spend":
-        return <SpendCard summary={summary} />;
+        return <SpendCard {...props} />;
       case "peakMonth":
-        return <PeakMonthCard summary={summary} />;
-      case "spendMonth":
-        return <SpendMonthCard summary={summary} />;
+        return <PeakMonthCard {...props} />;
       case "dailyPulse":
-        return <DailyPulseCard summary={summary} />;
+        return <DailyPulseCard {...props} />;
       case "models":
-        return <ModelsCard summary={summary} />;
+        return <ModelsCard {...props} />;
       case "timeline":
-        return <ModelTimelineCard summary={summary} />;
+        return <ModelTimelineCard {...props} />;
       case "agents":
-        return <AgentsCard summary={summary} />;
+        return <AgentsCard {...props} />;
       case "cadence":
-        return <CadenceCard summary={summary} />;
+        return <CadenceCard {...props} />;
+      case "cache":
+        return <CacheCard {...props} />;
+      case "persona":
+        return <PersonaCard {...props} />;
       case "yourCard":
-        return <RecapCard summary={summary} />;
+        return <FinalCard {...props} onCustomize={onClose} />;
     }
   };
 
@@ -982,7 +1056,15 @@ function RecapStory({
 
   return (
     <>
-      <div className="tm-stage" style={{ "--tm-card-ms": `${card.ms || 6500}ms` } as CSSProperties}>
+      <div
+        className="tm-stage"
+        style={
+          {
+            "--accent": slideLook(card.id, opening).accent,
+            "--tm-card-ms": `${card.ms || 6500}ms`,
+          } as CSSProperties
+        }
+      >
         <div className="tm-chrome">
           <span className="sr-only" aria-live="polite">
             {card.label}, slide {safeIndex + 1} of {cards.length}
@@ -1085,10 +1167,11 @@ function RecapStory({
             onPointerCancel={onTapCancel}
             onLostPointerCapture={onTapCancel}
             data-card={entry.id}
+            style={{ "--accent": slideLook(entry.id, opening).accent } as CSSProperties}
             data-leaving={entry.active ? undefined : "true"}
             aria-hidden={entry.active ? undefined : "true"}
           >
-            {renderCardBody(entry.id)}
+            {renderCardBody(entry.id, entry.active)}
           </section>
         ))}
       </div>
