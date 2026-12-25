@@ -7,15 +7,25 @@ Working notes for the `wrapped` branch. Delete this file before (or right after)
 Status key: [x] done and committed, [~] in progress, [ ] not started.
 
 - [x] **A. Sync with upstream** tokenmaxxing `main` at `25b9746`
-- [ ] **B. ASCII scenes and Wrapped data** (`components/wrapped/`, `lib/wrapped.ts`)
-- [ ] **C. Wrapped page and restyled story** (`/<login>/wrapped/<year>`)
+- [x] **B. ASCII scenes and Wrapped data** (`components/wrapped/`, `lib/wrapped.ts`)
+- [~] **C. Wrapped page and restyled story** (`/<login>/wrapped/<year>`)
 - [ ] **D. Card studio and link preview**
 - [ ] **E. Entry points** (profile button, banner, monthly recap, llms.txt)
 - [ ] **F. Review** in the browser, light and dark, thin and empty years
 
 ### Where I left off
 
-Sync finished. Next: step B.
+Sync and the data/scene layer are committed. Next: the card (`components/wrapped/wrapped-card.tsx`),
+the page (`routes/$user_/wrapped.$year.tsx`), then restyle `components/recap/*`.
+
+Decisions made while building:
+
+- Scenes are drawn as dots by `components/wrapped/scene-player.ts`, not by ascii.rest's `mount()`, so
+  the live scene, stills, exports and link preview match and pausing works.
+- After the sync, one API read (`groupBy=sourceModel&includeRank=true`) covers models, agents and
+  rank, so the two-pass adapter described below is not needed.
+- `lib/recap.ts` keeps rows that have a cost but no tokens, and also ranks models by tokens.
+- Figures and personas were checked against the four public profiles on the live API: all match.
 
 ### Only the owner can do these
 

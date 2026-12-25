@@ -29,6 +29,7 @@
       "@types/react-dom": "19.3.0",
       "@vitejs/plugin-react": "6.1.2",
       "alchemy": "2.0.0-beta.84",
+      "ascii.rest": "0.4.0",
       "drizzle-kit": "1.0.0-rc.5",
       "drizzle-orm": "1.0.0-rc.5",
       "effect": "4.0.6",

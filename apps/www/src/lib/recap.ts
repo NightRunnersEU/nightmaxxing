@@ -91,6 +91,8 @@ interface RecapSummary {
   login: string;
   longestStreakDays: number;
   models: RecapModelRow[];
+  /** The top models by tokens, with token shares: for views that hide spend. */
+  modelsByTokens: RecapModelRow[];
   outputTokens: number;
   topSpendDays: RecapDailyPoint[];
   totalSpendUsd: number;
@@ -192,7 +194,11 @@ function buildRecapSummary(
   year: number,
 ): RecapSummary {
   const yearPrefix = `${year}-`;
-  const rows = daily.days.filter((row) => row.date.startsWith(yearPrefix) && row.totalTokens > 0);
+  // Rows without tokens can still carry a cost; keeping those makes these totals
+  // match the profile and the insights endpoint (Nightmaxxing).
+  const rows = daily.days.filter(
+    (row) => row.date.startsWith(yearPrefix) && (row.totalTokens > 0 || row.spendUsd > 0),
+  );
 
   let totalSpendUsd = 0;
   let totalTokens = 0;
@@ -242,11 +248,15 @@ function buildRecapSummary(
     (a, b) => b[1].spendUsd - a[1].spendUsd || b[1].totalTokens - a[1].totalTokens,
   );
   const topModelNames = sortedModels.slice(0, 9).map(([name]) => name);
+  const tokenRanked = [...byModel.entries()]
+    .sort((a, b) => b[1].totalTokens - a[1].totalTokens || b[1].spendUsd - a[1].spendUsd)
+    .slice(0, 5);
   const leaders = monthlyLeaders(monthlyModels);
   // The recap shows the monthly winners together with the top model by spend.
   const colorMap = assignModelColors([
     topModelNames,
     [...leaders.map((run) => run.model), ...topModelNames.slice(0, 1)],
+    tokenRanked.map(([name]) => name),
   ]);
   const modelRuns = leaders.map((run) => ({ ...run, color: colorMap.get(run.model) ?? "#8b919c" }));
 
@@ -258,11 +268,19 @@ function buildRecapSummary(
     totalTokens: stats.totalTokens,
   }));
 
+  const modelsByTokens: RecapModelRow[] = tokenRanked.map(([model, stats]) => ({
+    color: colorMap.get(model) ?? "#8b919c",
+    model,
+    sharePct: totalTokens > 0 ? (stats.totalTokens / totalTokens) * 100 : 0,
+    spendUsd: stats.spendUsd,
+    totalTokens: stats.totalTokens,
+  }));
+
   const agents: RecapAgentRow[] = [...byAgent.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([source, tokens]) => ({
       label: agentLabel(source),
-      sharePct: (tokens / totalTokens) * 100,
+      sharePct: totalTokens > 0 ? (tokens / totalTokens) * 100 : 0,
       source,
       totalTokens: tokens,
     }));
@@ -320,6 +338,7 @@ function buildRecapSummary(
     login: viewer.login,
     longestStreakDays: streak?.days ?? 0,
     models,
+    modelsByTokens,
     outputTokens,
     topSpendDays,
     totalSpendUsd,

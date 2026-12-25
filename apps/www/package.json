@@ -16,6 +16,7 @@
     "@tanstack/react-router": "catalog:",
     "@tanstack/react-router-ssr-query": "catalog:",
     "@tanstack/react-start": "catalog:",
+    "ascii.rest": "catalog:",
     "clsx": "^2.1.1",
     "effect": "catalog:",
     "react": "catalog:",
