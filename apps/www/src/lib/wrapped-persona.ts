@@ -177,7 +177,15 @@ function wrappedPersona(summary: RecapSummary): Persona {
     }
   }
   if (best === null) {
-    return { ...PERSONAS.builder, detail: "shipped steadily, all year round.", id: "builder" };
+    const { activeDays } = summary;
+    return {
+      ...PERSONAS.builder,
+      detail:
+        activeDays < MIN_ACTIVE_DAYS
+          ? `is just getting started, with ${activeDays} active ${activeDays === 1 ? "day" : "days"}.`
+          : "mixed it up, with no single habit standing out.",
+      id: "builder",
+    };
   }
   const { detail, id } = best.trait;
 

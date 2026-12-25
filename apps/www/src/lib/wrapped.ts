@@ -153,9 +153,13 @@ interface WrappedMetric {
   value: string;
 }
 
-/** The card's figures, formatted as it shows them. Hiding spend leaves the rest. */
-function wrappedMetrics(summary: WrappedSummary, showSpend = true): WrappedMetric[] {
+/**
+ * The card's figures, formatted as it shows them. Without spend (hidden, or
+ * only free and unpriced models) the cache hit rate takes its place.
+ */
+function wrappedMetrics(summary: WrappedSummary, wantsSpend = true): WrappedMetric[] {
   const { activeDays, cacheHitRate, longestStreakDays, totalSpendUsd, totalTokens } = summary;
+  const showSpend = wantsSpend && totalSpendUsd > 0;
   return [
     { label: "Total tokens", value: formatTokens(totalTokens) },
     ...(showSpend ? [{ label: "API-equiv. spend", value: formatUsd(totalSpendUsd) }] : []),

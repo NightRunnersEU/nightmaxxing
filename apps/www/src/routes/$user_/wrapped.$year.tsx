@@ -119,6 +119,14 @@ function WrappedPage() {
   // The dialog only exists in the browser: a closed <dialog> would paint during SSR.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  // Closing the story returns keyboard users to Play, also when a link opened it.
+  const wasPlaying = useRef(false);
+  useEffect(() => {
+    if (wasPlaying.current && !search.play && document.activeElement === document.body) {
+      playRef.current?.focus({ preventScroll: true });
+    }
+    wasPlaying.current = search.play;
+  }, [search.play]);
   const { activeDays, firstDate, login, open, persona, year } = summary;
   const scene = search.scene ?? persona.scene;
   const accent = { "--accent": SCENES[scene].accent } as CSSProperties;

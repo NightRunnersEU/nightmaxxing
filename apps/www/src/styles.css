@@ -710,6 +710,12 @@ body {
   font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Slides set their own accent; a variable built on another only follows it where redeclared. */
+.wr-dark .tm-stage,
+.wr-dark .tm-card {
+  --recap-accent: var(--accent);
+}
+
 /* A scene covers its box, whatever the box's shape (every scene is 2:1). */
 .wr-scene {
   position: relative;

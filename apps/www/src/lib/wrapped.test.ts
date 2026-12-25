@@ -178,8 +178,12 @@ describe("Wrapped persona", () => {
     expect(modelVendor("qwen3-coder")).toBe("qwen3");
   });
 
-  it("needs enough days before anything stands out", () => {
-    expect(summarize(days("2026-06-01", 9, (date) => [row(date)])).persona.id).toBe("builder");
+  it("needs enough days before anything stands out, and says so", () => {
+    const { persona } = summarize(days("2026-06-01", 9, (date) => [row(date)]));
+
+    expect(persona.id).toBe("builder");
+    expect(persona.detail).toBe("is just getting started, with 9 active days.");
+    expect(summarize([row("2026-06-01")]).persona.detail).toContain("1 active day.");
   });
 
   it("rewards the longest streak", () => {
@@ -236,6 +240,8 @@ describe("Wrapped sharing", () => {
     const hidden = wrappedMetrics(summary, false);
     expect(hidden).toHaveLength(4);
     expect(JSON.stringify(hidden)).not.toContain("$");
+    // Only free or unpriced models: "$0.00" would say nothing.
+    expect(wrappedMetrics(summarize([row("2026-06-01", { spendUsd: 0 })]))).toEqual(hidden);
   });
 
   it("versions the preview image by what it shows", () => {

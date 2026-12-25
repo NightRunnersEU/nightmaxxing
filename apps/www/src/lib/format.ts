@@ -251,11 +251,17 @@ function formatDay(date: string): string {
   return dayLong.format(new Date(`${date}T00:00:00Z`));
 }
 
-/** An inclusive span of YYYY-MM-DD keys, e.g. "Oct 20 – 22, 2026"; one day reads as `formatDay`. */
+/**
+ * An inclusive span of YYYY-MM-DD keys, e.g. "Oct 20 – 22, 2026"; one day reads as `formatDay`.
+ * ICU versions disagree on thin or plain spaces around the dash, and a server and browser that
+ * differ would make React discard the server-rendered page, so all of them become plain.
+ */
 function formatDayRange(first: string, last: string): string {
   return first === last
     ? formatDay(first)
-    : dayShort.formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`));
+    : dayShort
+        .formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`))
+        .replaceAll(/\s/gu, " ");
 }
 
 /** A YYYY-MM-DD key without the year, e.g. "Oct 20" — for compact chart axes. */
