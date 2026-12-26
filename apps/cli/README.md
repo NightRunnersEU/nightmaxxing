@@ -13,6 +13,7 @@ pushes daily aggregates to your public profile.
 npm install -g @nightrunners/nightmaxxing@latest
 nightmaxxing login              # sign in in the browser, approves this device
 nightmaxxing sync               # parse local usage and push it
+nightmaxxing recap              # your year as ASCII art, in the terminal
 nightmaxxing service install    # optional: sync automatically every 5 minutes
 nightmaxxing upgrade            # upgrade the global CLI and refresh the service
 ```

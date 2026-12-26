@@ -16,9 +16,12 @@ import { NightmaxxingApi } from "./api";
 const CLI_OPERATIONS = [
   "cliLogin.poll",
   "cliLogin.start",
-  // `nightmaxxing stats` (Nightmaxxing CLI 0.1.2+).
+  // `nightmaxxing stats` (Nightmaxxing CLI 0.1.2+) and `recap` (0.1.3+).
   "insights.profile",
   "me.me",
+  // `recap` (0.1.3+).
+  "profiles.daily",
+  // `stats` (0.1.2+).
   "profiles.get",
   "usage.checkIn",
   "usage.ingest",

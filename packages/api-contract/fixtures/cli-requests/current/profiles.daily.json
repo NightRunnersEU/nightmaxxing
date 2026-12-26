@@ -1,0 +1,7 @@
+{
+  "cli": "current",
+  "endpoint": "profiles.daily",
+  "method": "GET",
+  "path": "/profiles/:login/daily",
+  "url": "/profiles/alex/daily?groupBy=sourceModel&since=2026-01-01&until=2026-12-31"
+}

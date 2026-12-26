@@ -13,3 +13,11 @@
   a separate duplicate row.
 - Do not use indefinite spinners while waiting for external user action; show the actionable
   URL/code/instruction and then wait quietly.
+
+## Shared Website Code
+
+- `nightmaxxing recap` shows the website's Wrapped with the website's code. Import from `apps/www`
+  only through `src/recap/wrapped.ts`, and don't move those files into a package: most are
+  upstream's, and moving them turns every upstream change to them into a merge conflict.
+- What it pulls in must stay free of React and the DOM. A change to Wrapped's personas, figures or
+  wording reaches the terminal only with a CLI release.

@@ -37,6 +37,8 @@ interface SeedToken {
   id: string;
   revokedAt?: number | null;
   userId: string;
+  /** As stored; a placeholder no raw token matches when unset. */
+  tokenHash?: string;
 }
 
 interface SeedUsage {
@@ -146,7 +148,7 @@ function seedToken(sqlite: DatabaseSync, token: SeedToken): void {
     )
     .run(
       token.id,
-      `sha256:${token.id}`,
+      token.tokenHash ?? `sha256:${token.id}`,
       token.userId,
       token.deviceId ?? null,
       token.id,

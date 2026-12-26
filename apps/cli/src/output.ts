@@ -43,6 +43,7 @@ const nightmaxxingSubcommands = new Set([
   "bootstrap",
   "login",
   "logout",
+  "recap",
   "service",
   "stats",
   "sync",
@@ -278,6 +279,11 @@ function shouldUseClack(): boolean {
   );
 }
 
+/** Whether the terminal draws block characters and the like; classic Windows consoles do not. */
+function supportsUnicode(): boolean {
+  return prompts.unicode;
+}
+
 function plainFailureMessage(failure: HumanFailureContent): string {
   const lines = [
     ...(failure.primaryMessageRendered === true ? [] : [failure.message]),
@@ -510,6 +516,7 @@ export {
   humanLog,
   humanSpinner,
   shouldUseClack,
+  supportsUnicode,
   writeJson,
 };
 

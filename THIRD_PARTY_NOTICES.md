@@ -2,9 +2,10 @@
 
 ## ascii.rest
 
-The Wrapped scenes (`ascii.rest/pieces/*`), their pre-rendered stills in
-`apps/www/src/assets/scenes/` and the block-letter title in
-`apps/www/src/components/wrapped/title-paths.ts` come from
+The Wrapped scenes (`ascii.rest/pieces/*`), on the website and in
+`nightmaxxing recap`, their pre-rendered stills in `apps/www/src/assets/scenes/`
+and the block letters in `apps/www/src/components/wrapped/title-paths.ts` and
+`apps/cli/src/recap/title.ts` come from
 [ascii.rest](https://ascii.rest) by [@bas3line](https://github.com/bas3line).
 
 ```text

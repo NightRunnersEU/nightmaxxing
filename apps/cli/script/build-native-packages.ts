@@ -89,6 +89,8 @@ async function buildNativePackages(options: BuildNativePackageOptions): Promise<
       )}\n`,
     );
     await cp(join(repoDir, "LICENSE"), join(packageDir, "LICENSE"));
+    // The binary holds the ascii.rest scenes `nightmaxxing recap` draws.
+    await cp(join(repoDir, "THIRD_PARTY_NOTICES.md"), join(packageDir, "THIRD_PARTY_NOTICES.md"));
   }
 }
 

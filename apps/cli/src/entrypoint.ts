@@ -12,7 +12,9 @@ const rootArgvStarters = new Set([
   "bootstrap",
   "login",
   "logout",
+  "recap",
   "service",
+  "stats",
   "sync",
   "upgrade",
   "whoami",
@@ -32,7 +34,7 @@ function isCliArgvStarter(value: string) {
 }
 
 function mainEffect(argv = defaultCliArgv()) {
-  const normalizedArgv = normalizeRootVersionArgv(argv);
+  const normalizedArgv = normalizeRecapYearArgv(normalizeRootVersionArgv(argv));
 
   return runNightmaxxingCommand(normalizedArgv).pipe(
     Effect.tapCause((cause) =>
@@ -47,6 +49,31 @@ function mainEffect(argv = defaultCliArgv()) {
 function normalizeRootVersionArgv(argv: readonly string[]) {
   if (argv.length === 1 && argv[0] === "-v") {
     return ["--version"];
+  }
+
+  return argv;
+}
+
+/** Root flags whose value is the next argument. */
+const ROOT_FLAGS_WITH_VALUES = new Set(["--completions", "--log-level"]);
+
+/**
+ * `nightmaxxing 2026` is short for `nightmaxxing recap 2026`. Rewritten here
+ * because a year argument on the root command would also swallow every
+ * mistyped subcommand. Any four digits count, so a year without a recap gets
+ * that command's error.
+ */
+function normalizeRecapYearArgv(argv: readonly string[]) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const value = argv[index] ?? "";
+    if (value === "--") {
+      break;
+    }
+    if (ROOT_FLAGS_WITH_VALUES.has(value)) {
+      index += 1;
+    } else if (!value.startsWith("-")) {
+      return /^\d{4}$/.test(value) ? ["recap", ...argv] : argv;
+    }
   }
 
   return argv;
@@ -122,4 +149,11 @@ function runCliMain() {
   });
 }
 
-export { defaultCliArgv, mainEffect, normalizeRootVersionArgv, runCliMain, signalExitCode };
+export {
+  defaultCliArgv,
+  mainEffect,
+  normalizeRecapYearArgv,
+  normalizeRootVersionArgv,
+  runCliMain,
+  signalExitCode,
+};

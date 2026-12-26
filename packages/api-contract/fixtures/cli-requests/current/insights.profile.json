@@ -1,0 +1,7 @@
+{
+  "cli": "current",
+  "endpoint": "insights.profile",
+  "method": "GET",
+  "path": "/profiles/:login/insights",
+  "url": "/profiles/alex/insights?since=2026-06-01&until=2026-06-21"
+}
