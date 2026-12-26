@@ -5,6 +5,8 @@ All notable changes to nightmaxxing are documented here. Versions are anchored t
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-26
+
 Brings Nightmaxxing up to date with upstream tokenmaxxing `25b9746` (2026-12-21): CLI 0.7.11 plus
 the website changes after it. The upstream 0.7.7–0.7.11 entries below describe the CLI and server
 changes in detail.

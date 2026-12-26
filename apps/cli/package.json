@@ -1,6 +1,6 @@
 {
   "name": "@nightrunners/nightmaxxing",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "CLI for Nightmaxxing — sync your LLM token usage to the leaderboard.",
   "keywords": [
     "ccusage",
